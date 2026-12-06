@@ -325,7 +325,7 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         return near.maxByOrNull { it.first }?.second
     }
 
-    private inline fun walk(node: AccessibilityNodeInfo, visitor: (AccessibilityNodeInfo) -> Unit) {
+    private fun walk(node: AccessibilityNodeInfo, visitor: (AccessibilityNodeInfo) -> Unit) {
         visitor(node)
         for (i in 0 until node.childCount) {
             node.getChild(i)?.let { walk(it, visitor) }
