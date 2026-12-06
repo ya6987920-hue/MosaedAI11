@@ -18,10 +18,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 
-/**
- * بيكتشف إشعارات التطبيقات المختارة (حتى لو المحتوى مخفي) وبيرد بنص ثابت.
- * وإذا كان وضع السهر شغّال لـ SoulChill والشاشة ضاوية، بيقدر يفتح الإشعار ليرد ويرجع تلقائياً.
- */
 class AutoReplyService : NotificationListenerService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val api by lazy { ChatApi(BuildConfig.BACKEND_URL, BuildConfig.APP_TOKEN) }
@@ -63,10 +59,10 @@ class AutoReplyService : NotificationListenerService() {
         val label = appLabel(this, info.pkg)
         val d = AutoReplyDecider.decide(info, cfg, history, now)
         if (d is Decision.Ignore) return
+        val currentCount = history.countByKey[info.key] ?: 0
         store.saveHistory(AutoReplyDecider.record(history, info, now))
 
         val original = n.contentIntent
-        // إذا إشعار SoulChill وصل بدون زر رد مباشر، والشاشة ضاوية، ووضع السهر مفعّل: نفتح المحادثة ليرد ويرجع
         if (info.pkg == SOULCHILL_PKG && d == Decision.Fallback && cfg.inAppEnabled && cfg.autoOpenUnread && original != null && isScreenOn()) {
             try {
                 InAppAutoReplyAccessibilityService.requestAutoBack()
@@ -80,16 +76,18 @@ class AutoReplyService : NotificationListenerService() {
 
         val incoming = if (cfg.aiMode) messageText(n) else null
         scope.launch {
+            if (!SettingsRepository(this@AutoReplyService).settings.first().enabled) return@launch
             val smart = incoming?.let { aiReply(it) }
-            val text = AutoReplyDecider.composeReply(smart ?: cfg.text, cfg.label)
-            val kind = if (smart != null) "رد ذكي" else "رد ثابت"
+            val chosen = smart ?: InAppChatLogic.pickCustomReply(cfg.customReplies, cfg.text, currentCount)
+            val text = AutoReplyDecider.composeReply(chosen, cfg.label)
+            val kind = if (smart != null) "رد ذكي" else "رد"
             if (d == Decision.Reply) {
                 val ok = RemoteReply.send(this@AutoReplyService, replyAction!!, text)
                 if (ok) store.recordSentText(text)
-                store.log(if (ok) "$label: انبعت $kind ✓" else "$label: فشل إرسال الرد (زر الرد ما عاد صالح)")
+                store.log(if (ok) "$label: انبعت $kind ✓" else "$label: فشل إرسال الرد")
             } else {
                 FallbackNotifier.show(this@AutoReplyService, info, label, original, text)
-                store.log("$label: ما في رد مباشر، طلّعنا تنبيه «انسخ وافتح» مع $kind")
+                store.log("$label: تنبيه «انسخ وافتح» مع $kind")
             }
         }
     }

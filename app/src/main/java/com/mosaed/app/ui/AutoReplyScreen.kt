@@ -31,7 +31,9 @@ import com.mosaed.app.autoreply.AutoReplyStore
 import com.mosaed.app.autoreply.InAppAutoReplyAccessibilityService
 import com.mosaed.app.autoreply.SOULCHILL_PKG
 import com.mosaed.app.autoreply.SOULCHILL_SUPPORT_EMAIL
+import com.mosaed.app.data.SettingsRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 data class AppEntry(val pkg: String, val label: String)
@@ -41,14 +43,24 @@ data class AppEntry(val pkg: String, val label: String)
 fun AutoReplyScreen(onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val store = remember { AutoReplyStore(ctx) }
+    val settingsRepo = remember { SettingsRepository(ctx) }
     var cfg by remember { mutableStateOf(store.config()) }
     var hasAccess by remember { mutableStateOf(false) }
     var hasAccessibility by remember { mutableStateOf(false) }
     var canNotify by remember { mutableStateOf(true) }
     var seen by remember { mutableStateOf(emptyMap<String, Boolean>()) }
     var logs by remember { mutableStateOf(emptyList<String>()) }
-    var text by rememberSaveable { mutableStateOf(cfg.text) }
+
+    val initialReplies = remember { store.customReplies() }
+    var r1 by rememberSaveable { mutableStateOf(initialReplies.getOrElse(0) { "" }) }
+    var r2 by rememberSaveable { mutableStateOf(initialReplies.getOrElse(1) { "" }) }
+    var r3 by rememberSaveable { mutableStateOf(initialReplies.getOrElse(2) { "" }) }
+    var r4 by rememberSaveable { mutableStateOf(initialReplies.getOrElse(3) { "" }) }
+    var r5 by rememberSaveable { mutableStateOf(initialReplies.getOrElse(4) { "" }) }
+    var r6 by rememberSaveable { mutableStateOf(initialReplies.getOrElse(5) { "" }) }
+
     var query by rememberSaveable { mutableStateOf("") }
     var label by rememberSaveable { mutableStateOf(cfg.label) }
 
@@ -73,6 +85,9 @@ fun AutoReplyScreen(onBack: () -> Unit) {
             )
     }
     fun update(block: () -> Unit) { block(); cfg = store.config() }
+
+    val currentBoxes = listOf(r1.trim(), r2.trim(), r3.trim(), r4.trim(), r5.trim(), r6.trim())
+    val savedBoxes = cfg.customReplies.map { it.trim() }
 
     Scaffold(
         topBar = {
@@ -132,7 +147,10 @@ fun AutoReplyScreen(onBack: () -> Unit) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("تفعيل الرد التلقائي", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                        Switch(checked = cfg.enabled, onCheckedChange = { v -> update { store.setEnabled(v) } })
+                        Switch(checked = cfg.enabled, onCheckedChange = { v ->
+                            update { store.setEnabled(v) }
+                            scope.launch { settingsRepo.setEnabled(v) }
+                        })
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("الرد جوا شاشة الدردشة (SoulChill)", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
@@ -142,21 +160,39 @@ fun AutoReplyScreen(onBack: () -> Unit) {
                         Column(Modifier.weight(1f)) {
                             Text("وضع السهر (افتح المحادثة الجديدة، رد، وارجع)", style = MaterialTheme.typography.bodyMedium)
                             Text(
-                                "إذا تارك الموبايل على قائمة المحادثات، بيفوت عالرسالة الجديدة لحالو وبيرد وبيرجع للقائمة.",
+                                "بيفتح المحادثات غير المقروءة فقط وبدون لمس الغرف أو الصور يلي فوق.",
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
                         Switch(checked = cfg.autoOpenUnread, onCheckedChange = { v -> update { store.setAutoOpenUnread(v) } })
                     }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("ضغط «إرسال تحية» كل ثلث ساعة (20 د)", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                "لما يكون زر إرسال تحية متاح أعلى الشاشة بيكبسه لحالو وبيرجع يكمل.",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        Switch(checked = cfg.autoGreetEnabled, onCheckedChange = { v -> update { store.setAutoGreetEnabled(v) } })
+                    }
                 }
             }
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("نصوص الرد (اكتب رسالة بكل سطر، وبيرسلهم بالترتيب)", style = MaterialTheme.typography.titleMedium)
-                    OutlinedTextField(value = text, onValueChange = { text = it.take(2500) }, modifier = Modifier.fillMaxWidth())
+                    Text("الرسائل الستة (بتنبعت بالترتيب وحدة وحدة)", style = MaterialTheme.typography.titleMedium)
+                    OutlinedTextField(value = r1, onValueChange = { r1 = it.take(300) }, label = { Text("الرسالة 1") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = r2, onValueChange = { r2 = it.take(300) }, label = { Text("الرسالة 2") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = r3, onValueChange = { r3 = it.take(300) }, label = { Text("الرسالة 3") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = r4, onValueChange = { r4 = it.take(300) }, label = { Text("الرسالة 4") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = r5, onValueChange = { r5 = it.take(300) }, label = { Text("الرسالة 5") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = r6, onValueChange = { r6 = it.take(300) }, label = { Text("الرسالة 6") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { update { store.setText(text.trim()) } }, enabled = text.isNotBlank()) { Text("حفظ النص") }
-                        if (text.trim() == cfg.text) Text("محفوظ ✓", color = MaterialTheme.colorScheme.primary)
+                        Button(
+                            onClick = { update { store.setCustomReplies(currentBoxes) } },
+                            enabled = currentBoxes.any { it.isNotBlank() },
+                        ) { Text("حفظ الرسائل") }
+                        if (currentBoxes == savedBoxes) Text("محفوظ ✓", color = MaterialTheme.colorScheme.primary)
                     }
                 }
             }
@@ -166,7 +202,7 @@ fun AutoReplyScreen(onBack: () -> Unit) {
                         Column(Modifier.weight(1f)) {
                             Text("رد ذكي حسب الرسالة", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                "الذكاء الصنعي بيقرأ الرسالة وبيكتب رد قصير مناسب (بيحتاج سيرفر). إذا مو مفعّل، بينبعت النص الثابت فوق فوراً.",
+                                "بيحتاج سيرفر. إذا مطفي، بيبعت رسائلك الستة فوق بالترتيب.",
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
@@ -189,12 +225,8 @@ fun AutoReplyScreen(onBack: () -> Unit) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("مهمة الرسائل (سقف الردود لكل شخص)", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "بس يخلص العدد مع شخص معيّن، مساعدي بيوقف يرد عليه لحالو وبيركّز عالباقي. (بدون أي سقف بالساعة)",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(10 to "10 ردود", 20 to "20 رد", 0 to "بلا حد").forEach { (limit, lbl) ->
+                        listOf(6 to "6 ردود", 10 to "10 ردود", 20 to "20 رد", 0 to "بلا حد").forEach { (limit, lbl) ->
                             FilterChip(
                                 selected = cfg.maxRepliesPerChat == limit,
                                 onClick = { update { store.setMaxRepliesPerChat(limit) } },
@@ -266,11 +298,6 @@ fun AutoReplyScreen(onBack: () -> Unit) {
                 }
                 if (logs.isEmpty()) Text("لسا ما صار شي.", style = MaterialTheme.typography.bodySmall)
                 logs.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    "تنبيه: الرد التلقائي جوا التطبيق بيقرأ نص آخر رسالة ظاهرة بشاشة الدردشة ليبعت الرد. استعمله على مسؤوليتك.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
             }
         }
     }
@@ -304,8 +331,7 @@ private fun SoulChillCard(
                     .putExtra(
                         Intent.EXTRA_TEXT,
                         "Hello SoulChill team,\n\nI have many followers and would like to send clearly-labelled automatic " +
-                            "first replies (e.g. \"🤖 auto-reply\") when I'm busy. Do you offer an official API, " +
-                            "a creator tool, or a reply action in notifications that I could use?\n\nThanks."
+                            "first replies when I'm busy. Do you offer an official API?\n\nThanks."
                     )
                 runCatching { ctx.startActivity(mail) }
             }) { Text("راسل دعم SoulChill لطلب API") }

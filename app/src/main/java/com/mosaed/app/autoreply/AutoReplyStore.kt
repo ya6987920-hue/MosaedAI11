@@ -16,6 +16,7 @@ class AutoReplyStore(context: Context) {
         enabled = prefs.getBoolean("enabled", true),
         targets = prefs.getStringSet("targets", null)?.toSet() ?: setOf(SOULCHILL_PKG),
         text = prefs.getString("text", DEFAULT_AUTO_REPLY) ?: DEFAULT_AUTO_REPLY,
+        customReplies = customReplies(),
         strict = prefs.getBoolean("strict", false),
         cooldownMs = prefs.getLong("cooldown_ms", 5_000L),
         fallback = prefs.getBoolean("fallback", true),
@@ -25,7 +26,26 @@ class AutoReplyStore(context: Context) {
         label = prefs.getString("label", DEFAULT_LABEL) ?: DEFAULT_LABEL,
         inAppEnabled = prefs.getBoolean("in_app_enabled", true),
         autoOpenUnread = prefs.getBoolean("auto_open_unread", true),
+        autoGreetEnabled = prefs.getBoolean("auto_greet_enabled", true),
     )
+
+    fun customReplies(): List<String> {
+        val raw = prefs.getString("custom_replies", null) ?: return DEFAULT_CUSTOM_REPLIES
+        return try {
+            val arr = JSONArray(raw)
+            List(6) { i -> if (i < arr.length()) arr.optString(i, "") else "" }
+        } catch (_: JSONException) {
+            DEFAULT_CUSTOM_REPLIES
+        }
+    }
+
+    fun setCustomReplies(replies: List<String>) {
+        val padded = List(6) { i -> replies.getOrNull(i)?.take(300)?.trim().orEmpty() }
+        prefs.edit().putString("custom_replies", JSONArray(padded).toString()).apply()
+    }
+
+    fun lastGreetMs(): Long = prefs.getLong("last_greet_ms", 0L)
+    fun setLastGreetMs(ms: Long) = prefs.edit().putLong("last_greet_ms", ms).apply()
 
     fun setEnabled(v: Boolean) = prefs.edit().putBoolean("enabled", v).apply()
     fun setTargets(v: Set<String>) = prefs.edit().putStringSet("targets", HashSet(v)).apply()
@@ -38,6 +58,7 @@ class AutoReplyStore(context: Context) {
     fun setLabel(v: String) = prefs.edit().putString("label", v.take(40)).apply()
     fun setInAppEnabled(v: Boolean) = prefs.edit().putBoolean("in_app_enabled", v).apply()
     fun setAutoOpenUnread(v: Boolean) = prefs.edit().putBoolean("auto_open_unread", v).apply()
+    fun setAutoGreetEnabled(v: Boolean) = prefs.edit().putBoolean("auto_greet_enabled", v).apply()
 
     @Synchronized fun recordSentText(text: String) {
         val list = (listOf(text.trim()) + recentlySentTexts()).distinct().take(30)
@@ -77,7 +98,6 @@ class AutoReplyStore(context: Context) {
         log("تم تصفير عداد مهمة الرسائل للكل ✓")
     }
 
-    /** هل التطبيق المختار بيحط زر «رد» بإشعاراته؟ (منعرف من أول إشعار بيوصل) */
     @Synchronized fun markSeen(pkg: String, supportsReply: Boolean) {
         val o = seenJson().put(pkg, supportsReply)
         prefs.edit().putString("seen", o.toString()).apply()

@@ -2,7 +2,6 @@ package com.mosaed.app.autoreply
 
 /**
  * منطق القرار بدون أي اعتماد على Android (بينختبر بـ JUnit).
- * ما منقرأ نص الإشعار أبداً: بس اسم التطبيق والمفتاح والأعلام وإذا في زر رد.
  */
 data class NotificationInfo(
     val pkg: String,
@@ -18,15 +17,17 @@ data class AutoReplyConfig(
     val enabled: Boolean = true,
     val targets: Set<String> = setOf(SOULCHILL_PKG),
     val text: String = DEFAULT_AUTO_REPLY,
-    val strict: Boolean = false,                  // بس إشعارات مصنّفة رسائل أو فيها زر رد
-    val cooldownMs: Long = 5_000L,                // مهلة سريعة (5 ثواني) بين الرسائل المختلفة لنفس الشخص
-    val fallback: Boolean = true,                 // إذا ما في رد مباشر: تنبيه منّا
-    val maxPerHour: Int = Int.MAX_VALUE,          // بدون سقف بالساعة: يرد قد ما فيه
-    val maxRepliesPerChat: Int = DEFAULT_QUEST_LIMIT, // سقف الردود لكل شخص (10 لمهمة الرسائل، 0 = بلا حد)
-    val aiMode: Boolean = false,                  // رد ذكي حسب الرسالة بدل النص الثابت
-    val label: String = DEFAULT_LABEL,            // علامة اختيارية بآخر كل رد (افتراضياً فاضية)
-    val inAppEnabled: Boolean = true,             // الرد التلقائي جوا التطبيق (Accessibility)
-    val autoOpenUnread: Boolean = true,           // فتح المحادثات الجديدة من القائمة، الرد، والرجوع تلقائياً
+    val customReplies: List<String> = DEFAULT_CUSTOM_REPLIES,
+    val strict: Boolean = false,
+    val cooldownMs: Long = 5_000L,
+    val fallback: Boolean = true,
+    val maxPerHour: Int = Int.MAX_VALUE,
+    val maxRepliesPerChat: Int = DEFAULT_QUEST_LIMIT,
+    val aiMode: Boolean = false,
+    val label: String = DEFAULT_LABEL,
+    val inAppEnabled: Boolean = true,
+    val autoOpenUnread: Boolean = true,
+    val autoGreetEnabled: Boolean = true,
 )
 
 data class ReplyHistory(
@@ -43,15 +44,22 @@ sealed interface Decision {
 }
 
 const val DEFAULT_AUTO_REPLY = "أهلين 👋 كيفك؟"
+val DEFAULT_CUSTOM_REPLIES = listOf(
+    "أهلين يعمري 🥺🥺",
+    "كيفك؟",
+    "منين انت؟ 🙂",
+    "انا من سوريا",
+    "قدي عمرك 💫",
+    "العمر كله يقلبي",
+)
 const val HOUR_MS = 60 * 60_000L
+const val GREET_COOLDOWN_MS = 20 * 60_000L
 const val DEFAULT_LABEL = ""
 const val DEFAULT_QUEST_LIMIT = 10
 
-/** اسم حزمة SoulChill الرسمي على Google Play (تم التحقق منه بالبحث وبملف الـ APK). */
 const val SOULCHILL_PKG = "com.live.soulchill"
 const val SOULCHILL_SUPPORT_EMAIL = "support@soulchill.live"
 
-/** شو بيعرض إشعار التطبيق تقنياً (بدون حفظ أي نص رسالة). */
 data class NotifCapability(
     val hasReplyAction: Boolean,
     val messagingStyle: Boolean,
@@ -61,9 +69,8 @@ data class NotifCapability(
 ) {
     fun summary(): List<String> = listOf(
         if (hasReplyAction) "✅ فيه زر رد رسمي (RemoteInput): الرد التلقائي الكامل ممكن"
-        else "❌ ما فيه زر رد بالإشعار: لهيك فعلّنا الرد جوا التطبيق مباشرة (Accessibility) + تنبيه «انسخ وافتح»",
-        if (textVisible) "✅ نص الرسالة ظاهر بالإشعار: الرد الذكي ممكن"
-        else "⚠️ نص الرسالة مخفي بالإشعار: الرد جوا التطبيق بيقرأ الشاشة مباشرة",
+        else "❌ ما فيه زر رد بالإشعار: لهيك فعلّنا الرد جوا التطبيق مباشرة (Accessibility)",
+        if (textVisible) "✅ نص الرسالة ظاهر بالإشعار" else "⚠️ نص الرسالة مخفي بالإشعار: الرد جوا التطبيق بيقرأ الشاشة مباشرة",
         if (messagingStyle) "• نوع الإشعار: محادثة (MessagingStyle)" else "• نوع الإشعار: عادي",
         "• عدد الأزرار بالإشعار: $actionsCount" + (category?.let { " • التصنيف: $it" } ?: ""),
     )
@@ -75,7 +82,7 @@ object AutoReplyDecider {
     fun decide(info: NotificationInfo, cfg: AutoReplyConfig, history: ReplyHistory, now: Long): Decision = when {
         !cfg.enabled -> Decision.Ignore("الرد التلقائي موقّف")
         info.pkg !in cfg.targets -> Decision.Ignore("تطبيق مو مختار")
-        cfg.text.isBlank() -> Decision.Ignore("نص الرد فاضي")
+        cfg.customReplies.all { it.isBlank() } && cfg.text.isBlank() -> Decision.Ignore("نص الرد فاضي")
         info.isOngoing -> Decision.Ignore("إشعار دائم")
         info.isGroupSummary -> Decision.Ignore("ملخص مجموعة")
         cfg.strict && !info.isMessageCategory && !info.hasReplyAction -> Decision.Ignore("مو إشعار رسالة")
@@ -90,14 +97,12 @@ object AutoReplyDecider {
         else -> Decision.Ignore("التطبيق ما بيدعم رد مباشر")
     }
 
-    /** الرد النهائي = النص فقط (أو مع العلامة الاختيارية إذا كتبها المستخدم). */
     fun composeReply(body: String, label: String): String {
         val tag = label.trim()
         val b = body.trim()
         return if (tag.isEmpty() || b.endsWith(tag)) b else "$b\n$tag"
     }
 
-    /** بيسجّل إنو تعاملنا مع الإشعار، بيزيد عداد الشخص، وبينضّف القديم. */
     fun record(history: ReplyHistory, info: NotificationInfo, now: Long): ReplyHistory {
         val nextCount = (history.countByKey[info.key] ?: 0) + 1
         return ReplyHistory(

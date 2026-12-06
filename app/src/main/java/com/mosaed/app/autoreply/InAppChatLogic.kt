@@ -2,37 +2,39 @@ package com.mosaed.app.autoreply
 
 /**
  * منطق تحليل رسائل الدردشة وقائمة المحادثات جوا التطبيق بدون اعتماد على Android (بينختبر بـ JUnit).
- * بيمنع الرد على الوقت/التاريخ، أزرار الواجهة، أو رسائلنا المرسلة.
  */
 object InAppChatLogic {
     private val TIME_ONLY = Regex("""^\d{1,2}:\d{2}(\s?[APap][Mm])?$""")
     private val UNREAD_BADGE = Regex("""^([1-9]\d{0,2}|99\+)$""")
     private val NOISE_WORDS = setOf(
-        "send", "إرسال", "ارسال", "today", "yesterday", "اليوم", "أمس", "امس",
+        "send", "إرسال", "ارسال", "نشر", "today", "yesterday", "اليوم", "أمس", "امس",
         "online", "متصل", "typing...", "يكتب...", "يكتب الآن", "say hi", "قل مرحبا",
         "اكتب رسالة", "اكتب رسالتك", "type a message", "message", "رسالة",
     )
 
-    private val VARIED_REPLIES = listOf(
-        "أهلين 👋 كيفك؟",
-        "هلا والله، شو الأخبار؟",
-        "منور يا غالي ✨",
-        "يسعد أوقاتك 🌸",
-        "أهلين فيك، تمام الحمدلله وإنت؟",
-        "هلا بك، شو عامل اليوم؟",
-        "تشرفنا يا طيب 🙏",
-        "مساء الخير، كيف أمورك؟",
-        "الله يسعدك، كله تمام 🙌",
-        "أهلين، سررت بالحكي معك 😊",
-    )
-
-    fun pickVariedReply(fallbackText: String, replyIndex: Int): String {
-        val pool = if (fallbackText.isNotBlank() && fallbackText != DEFAULT_AUTO_REPLY) {
-            listOf(fallbackText.trim()) + VARIED_REPLIES
+    fun pickCustomReply(customReplies: List<String>, fallbackText: String, replyIndex: Int): String {
+        val clean = customReplies.map { it.trim() }.filter { it.isNotEmpty() }
+        val pool = if (clean.isNotEmpty()) {
+            clean
         } else {
-            VARIED_REPLIES
+            val lines = fallbackText.split('\n', '|').map { it.trim() }.filter { it.isNotEmpty() }
+            if (lines.isNotEmpty()) lines else DEFAULT_CUSTOM_REPLIES
         }
         return pool[replyIndex.coerceAtLeast(0) % pool.size]
+    }
+
+    fun isFollowButtonText(raw: String): Boolean {
+        val t = raw.trim().replace("+", "").trim()
+        val low = t.lowercase()
+        return t == "متابعة" || low == "follow"
+    }
+
+    fun isGreetButtonText(raw: String): Boolean {
+        val t = raw.trim()
+        if (t.isEmpty() || t.length > 25) return false
+        if (Regex("""\d+:\d+""").containsMatchIn(t)) return false // لا تضغط إذا عليه مؤقت عد تنازلي
+        val low = t.lowercase()
+        return "إرسال تحية" in t || "ارسال تحيه" in t || "إرسال تحيّة" in t || "say hi" in low || low == "تحية"
     }
 
     fun isIgnorableMessage(raw: String, label: String, recentlySent: Set<String>): Boolean {
@@ -40,9 +42,7 @@ object InAppChatLogic {
         if (text.length < 2) return true
         if (TIME_ONLY.matches(text)) return true
         if (text.lowercase() in NOISE_WORDS) return true
-        if ((label.isNotBlank() && text.contains(label.trim()))) {
-            return true
-        }
+        if (label.isNotBlank() && text.contains(label.trim())) return true
         val normalized = normalize(text)
         return recentlySent.any { normalize(it) == normalized }
     }
@@ -75,7 +75,8 @@ object InAppChatLogic {
         chatKey: String,
         now: Long,
     ): Boolean {
-        if (!cfg.enabled || !cfg.inAppEnabled || cfg.text.isBlank()) return false
+        if (!cfg.enabled || !cfg.inAppEnabled) return false
+        if (cfg.customReplies.all { it.isBlank() } && cfg.text.isBlank()) return false
         if (cfg.maxRepliesPerChat > 0 && (history.countByKey[chatKey] ?: 0) >= cfg.maxRepliesPerChat) return false
         if (history.lastByKey[chatKey]?.let { now - it < cfg.cooldownMs } == true) return false
         if (cfg.maxPerHour < Int.MAX_VALUE && history.recent.count { now - it < HOUR_MS } >= cfg.maxPerHour) return false

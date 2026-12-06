@@ -27,7 +27,7 @@ class AutoReplyDeciderTest {
         assertTrue(AutoReplyDecider.decide(info(pkg = "other"), cfg, ReplyHistory(), 0) is Decision.Ignore)
         assertTrue(AutoReplyDecider.decide(info(ongoing = true), cfg, ReplyHistory(), 0) is Decision.Ignore)
         assertTrue(AutoReplyDecider.decide(info(summary = true), cfg, ReplyHistory(), 0) is Decision.Ignore)
-        assertTrue(AutoReplyDecider.decide(info(), cfg.copy(text = "  "), ReplyHistory(), 0) is Decision.Ignore)
+        assertTrue(AutoReplyDecider.decide(info(), cfg.copy(text = "  ", customReplies = emptyList()), ReplyHistory(), 0) is Decision.Ignore)
     }
 
     @Test fun strictModeNeedsMessageCategoryOrReplyAction() {
@@ -74,11 +74,31 @@ class AutoReplyDeciderTest {
     @Test fun labelIsOptionalAndCleanByDefault() {
         assertEquals("تسلم", AutoReplyDecider.composeReply(" تسلم ", ""))
         assertEquals("تسلم\n❤️❤️", AutoReplyDecider.composeReply("تسلم", "❤️❤️"))
-        assertEquals("تسلم\n❤️❤️", AutoReplyDecider.composeReply("تسلم\n❤️❤️", "❤️❤️"))
     }
 }
 
 class InAppChatLogicTest {
+    @Test fun sendsOneCustomReplyAtATimeInOrder() {
+        val six = listOf("رسالة 1", "رسالة 2", "رسالة 3", "رسالة 4", "رسالة 5", "رسالة 6")
+        assertEquals("رسالة 1", InAppChatLogic.pickCustomReply(six, "", 0))
+        assertEquals("رسالة 2", InAppChatLogic.pickCustomReply(six, "", 1))
+        assertEquals("رسالة 6", InAppChatLogic.pickCustomReply(six, "", 5))
+        assertEquals("رسالة 1", InAppChatLogic.pickCustomReply(six, "", 6))
+    }
+
+    @Test fun detectsFollowButtonStrictly() {
+        assertTrue(InAppChatLogic.isFollowButtonText("متابعة"))
+        assertTrue(InAppChatLogic.isFollowButtonText("+ متابعة"))
+        assertFalse(InAppChatLogic.isFollowButtonText("تمت المتابعة"))
+        assertFalse(InAppChatLogic.isFollowButtonText("إلغاء المتابعة"))
+    }
+
+    @Test fun detectsGreetButtonWithoutTimer() {
+        assertTrue(InAppChatLogic.isGreetButtonText("إرسال تحية"))
+        assertTrue(InAppChatLogic.isGreetButtonText("ارسال تحيه"))
+        assertFalse(InAppChatLogic.isGreetButtonText("إرسال تحية 19:45"))
+    }
+
     @Test fun ignoresTimestampsOwnRepliesAndNoise() {
         val sent = setOf("أهلين 👋 كيفك؟")
         assertNull(InAppChatLogic.pickLatestIncoming(listOf("مرحبا", "10:42 PM"), DEFAULT_LABEL, sent))

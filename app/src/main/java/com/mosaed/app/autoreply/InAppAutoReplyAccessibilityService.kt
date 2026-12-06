@@ -21,9 +21,10 @@ import kotlinx.coroutines.withTimeout
 
 /**
  * خدمة إمكانية الوصول للرد التلقائي جوا تطبيق SoulChill فقط:
- * - تتحقق دائماً من إن النافذة النشطة هي SoulChill (حتى ما تكتب بأي تطبيق تاني متل Gemini).
- * - جوا المحادثة: بتقرأ آخر رسالة، بتنوع الردود، وبتبعت لحالها لحد سقف المهمة (١٠ ردود).
- * - بقائمة المحادثات (وضع السهر): بتلاقي قائمة المحادثات الطولية، بتفتح غير المقروء، بترد، وبترجع.
+ * - تتوقف فوراً إذا أوقف المستخدم زر المساعد الرئيسي أو زر الرد التلقائي.
+ * - جوا المحادثة: تبعت رسالة واحدة فقط من الـ 6 رسائل بالترتيب.
+ * - بقائمة المحادثات: ما بتكبس عالصور/الغرف فوق أبداً (محصورة بصفوف المحادثات العرضية الوسطى)،
+ *   وبتضغط زر «إرسال تحية» كل 20 دقيقة إذا متاح.
  */
 class InAppAutoReplyAccessibilityService : AccessibilityService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -60,8 +61,13 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
 
     private suspend fun processActiveWindow(store: AutoReplyStore) {
         if (isBusy) return
+        // تحقق مزدوج من زر إيقاف المساعد الرئيسي
+        val masterEnabled = runCatching {
+            SettingsRepository(this@InAppAutoReplyAccessibilityService).settings.first().enabled
+        }.getOrDefault(true)
+        if (!masterEnabled) return
+
         val root = rootInActiveWindow ?: return
-        // حماية حاسمة: تأكد إن الشاشة المفتوحة فعلاً هي SoulChill قبل أي قراءة أو كتابة
         if (root.packageName?.toString() != SOULCHILL_PKG) return
 
         val cfg = store.config()
@@ -69,6 +75,22 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
 
         val inputNode = findChatInput(root)
         if (inputNode == null) {
+            // إذا دخلنا بالغلط على شاشة غرفة صوتية/لايف، نرجع فوراً
+            if (shouldAutoBackNow() && looksLikeRoomScreen(root)) {
+                delay(300)
+                if (rootInActiveWindow?.packageName?.toString() == SOULCHILL_PKG) {
+                    performGlobalAction(GLOBAL_ACTION_BACK)
+                }
+                clearAutoBack()
+                return
+            }
+
+            // أولاً: زر «إرسال تحية» كل ثلث ساعة (20 دقيقة)
+            if (cfg.autoGreetEnabled && tryClickGreetButton(root, store)) {
+                return
+            }
+
+            // ثانياً: فتح محادثة غير مقروءة من قائمة المحادثات فقط (بدون الصور يلي فوق)
             if (cfg.autoOpenUnread) {
                 tryOpenUnreadChatFromList(root, store, cfg)
             }
@@ -88,6 +110,7 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         )
         val chatTitle = findChatHeader(root, inputRect.top) ?: "soulchill"
         val chatKey = "inapp:$chatTitle"
+        tryClickFollowInHeader(root, inputRect.top, chatKey, store)
 
         if (incoming == null) {
             if (shouldAutoBackNow()) {
@@ -121,9 +144,9 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         try {
             val smart = if (cfg.aiMode) aiReply(incoming) else null
             val currentCount = history.countByKey[chatKey] ?: 0
-            val baseBody = smart ?: InAppChatLogic.pickVariedReply(cfg.text, currentCount)
+            val baseBody = smart ?: InAppChatLogic.pickCustomReply(cfg.customReplies, cfg.text, currentCount)
             val replyText = AutoReplyDecider.composeReply(baseBody, cfg.label)
-            val kind = if (smart != null) "رد ذكي" else "رد متنوع"
+            val kind = if (smart != null) "رد ذكي" else "رسالة"
 
             val freshRoot = rootInActiveWindow ?: return
             if (freshRoot.packageName?.toString() != SOULCHILL_PKG) return
@@ -156,9 +179,6 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
                 val count = updated.countByKey[chatKey] ?: 1
                 val progress = if (cfg.maxRepliesPerChat > 0) " ($count/${cfg.maxRepliesPerChat})" else " (#$count)"
                 store.log("SoulChill ($chatTitle): انبعت $kind$progress ✓")
-                if (cfg.maxRepliesPerChat > 0 && count >= cfg.maxRepliesPerChat) {
-                    store.log("SoulChill ($chatTitle): خلّصت مهمة الـ ${cfg.maxRepliesPerChat} ردود، رح يوقف الرد عليه ✓")
-                }
 
                 if (shouldAutoBackNow()) {
                     delay(650)
@@ -176,6 +196,43 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         }
     }
 
+    private suspend fun tryClickGreetButton(root: AccessibilityNodeInfo, store: AutoReplyStore): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - store.lastGreetMs() < GREET_COOLDOWN_MS) return false
+
+        var greetNode: AccessibilityNodeInfo? = null
+        walk(root) { node ->
+            if (greetNode != null || !node.isVisibleToUser) return@walk
+            val txt = node.text?.toString().orEmpty()
+            val desc = node.contentDescription?.toString().orEmpty()
+            if (InAppChatLogic.isGreetButtonText(txt) || InAppChatLogic.isGreetButtonText(desc)) {
+                greetNode = findClickableUpwards(node)
+            }
+        }
+        val target = greetNode ?: return false
+        isBusy = true
+        return try {
+            if (target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                store.setLastGreetMs(now)
+                store.log("SoulChill: ضغطنا «إرسال تحية» (كل ثلث ساعة) ✓")
+                delay(700)
+                true
+            } else false
+        } finally {
+            isBusy = false
+        }
+    }
+
+    private fun findClickableUpwards(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        var cur: AccessibilityNodeInfo? = node
+        repeat(4) {
+            if (cur == null) return null
+            if (cur!!.isClickable) return cur
+            cur = cur!!.parent
+        }
+        return null
+    }
+
     private suspend fun tryOpenUnreadChatFromList(
         root: AccessibilityNodeInfo,
         store: AutoReplyStore,
@@ -185,24 +242,42 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         if (now - lastListScanAt < 1200L) return
         lastListScanAt = now
 
-        val listNode = findMainVerticalChatList(root) ?: return
+        val dm = resources.displayMetrics
+        val screenW = dm.widthPixels
+        val screenH = dm.heightPixels
+        // نحصر البحث بالمنطقة الوسطى لقائمة المحادثات فقط (مستحيل يكبس على صور الغلاف/الغرف يلي فوق)
+        val minRowTop = (screenH * 0.28f).toInt()
+        val maxRowBottom = (screenH * 0.88f).toInt()
+        val minRowWidth = (screenW * 0.65f).toInt()
+
+        val listNode = findMainVerticalChatList(root, screenH) ?: return
         val history = store.history()
         for (i in 0 until listNode.childCount) {
             val row = listNode.getChild(i) ?: continue
             if (!row.isVisibleToUser) continue
+            val r = Rect().also { row.getBoundsInScreen(it) }
+            // تجاهل أي عنصر فوق (شريط الصور/الغرف) أو عنصر ضيق مو صف محادثة كامل
+            if (r.top < minRowTop || r.bottom > maxRowBottom) continue
+            if (r.width() < minRowWidth || r.height() !in 80..380) continue
             if (!hasUnreadIndicator(row)) continue
 
-            val clickTarget = findClickableNode(row) ?: continue
             val rowTexts = collectAllTexts(row)
+            if (rowTexts.size < 2) continue
+            val joined = rowTexts.joinToString(" ").lowercase()
+            if ("غرفة" in joined || "حفلة" in joined || "بث" in joined || "room" in joined || "party" in joined || "live" in joined) {
+                continue
+            }
+
             val title = InAppChatLogic.extractChatRowTitle(rowTexts) ?: "chat_$i"
             val chatKey = "inapp:$title"
             if (!InAppChatLogic.canReplyInApp(cfg, history, chatKey, now)) continue
 
+            val clickTarget = findClickableNode(row) ?: continue
             isBusy = true
             try {
                 requestAutoBack()
                 if (clickTarget.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                    store.log("SoulChill: فتحنا محادثة غير مقروءة ($title)")
+                    store.log("SoulChill: فتحنا محادثة ($title)")
                     delay(900)
                 } else {
                     clearAutoBack()
@@ -214,15 +289,28 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         }
     }
 
-    /** منختار أطول قائمة عمودية بالصفحة (حتى نتجنب شريط الصور الأفقي يلي فوق). */
-    private fun findMainVerticalChatList(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+    private fun looksLikeRoomScreen(root: AccessibilityNodeInfo): Boolean {
+        var roomSignals = 0
+        walk(root) { node ->
+            if (!node.isVisibleToUser) return@walk
+            val txt = node.text?.toString().orEmpty().lowercase()
+            val desc = node.contentDescription?.toString().orEmpty().lowercase()
+            val combined = "$txt $desc"
+            if ("هدية" in combined || "gift" in combined || "مايك" in combined || "mic" in combined || "مغادرة" in combined) {
+                roomSignals++
+            }
+        }
+        return roomSignals >= 2
+    }
+
+    private fun findMainVerticalChatList(root: AccessibilityNodeInfo, screenH: Int): AccessibilityNodeInfo? {
         val lists = mutableListOf<Pair<Int, AccessibilityNodeInfo>>()
         walk(root) { node ->
             if (!node.isVisibleToUser || node.childCount <= 0) return@walk
             val cls = node.className?.toString().orEmpty()
             if (cls.contains("RecyclerView") || cls.contains("ListView")) {
                 val r = Rect().also { node.getBoundsInScreen(it) }
-                if (r.height() > 300) {
+                if (r.height() > (screenH * 0.35f).toInt()) {
                     lists.add(r.height() to node)
                 }
             }
@@ -232,13 +320,20 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
 
     private fun findClickableNode(row: AccessibilityNodeInfo): AccessibilityNodeInfo? {
         if (row.isClickable) return row
-        var found: AccessibilityNodeInfo? = null
+        val rowRect = Rect().also { row.getBoundsInScreen(it) }
+        val minClickWidth = (rowRect.width() * 0.45f).toInt()
+        var best: Pair<Int, AccessibilityNodeInfo>? = null
         walk(row) { node ->
-            if (found == null && node.isVisibleToUser && node.isClickable) {
-                found = node
+            if (!node.isVisibleToUser || !node.isClickable) return@walk
+            val cls = node.className?.toString().orEmpty()
+            // تجاهل صور البروفايل المربعة حتى ما يفتح حساب الشخص بدل المحادثة
+            if (cls.endsWith("ImageView") || cls.endsWith("ImageButton")) return@walk
+            val r = Rect().also { node.getBoundsInScreen(it) }
+            if (r.width() >= minClickWidth) {
+                if (best == null || r.width() > best!!.first) best = r.width() to node
             }
         }
-        return found
+        return best?.second
     }
 
     private fun hasUnreadIndicator(row: AccessibilityNodeInfo): Boolean {
@@ -345,19 +440,43 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         walk(root) { node ->
             if (!node.isVisibleToUser || node.isEditable || !node.isClickable) return@walk
             val r = Rect().also { node.getBoundsInScreen(it) }
-            if (r.bottom < inputRect.top - 90 || r.top > inputRect.bottom + 90) return@walk
+            if (r.bottom < inputRect.top - 100 || r.top > inputRect.bottom + 100) return@walk
 
             val desc = node.contentDescription?.toString().orEmpty().lowercase()
             val txt = node.text?.toString().orEmpty().lowercase()
             val id = node.viewIdResourceName.orEmpty().lowercase()
             val score = when {
-                "send" in id || "إرسال" in txt || "ارسال" in txt || "send" in txt || "send" in desc || "إرسال" in desc -> 100
-                r.left >= inputRect.right - 20 || r.right <= inputRect.left + 20 -> 50
-                else -> 10
+                "نشر" in txt || "نشر" in desc -> 200
+                "إرسال" in txt || "ارسال" in txt || "send" in txt || "send" in desc || "إرسال" in desc || "send" in id -> 100
+                else -> 0
             }
-            near.add(score to node)
+            // أمان تام: ما منكبس أي أيقونة غير معروفة (مثل الصور/المقاطع/المايك) أبداً
+            if (score > 0) near.add(score to node)
         }
         return near.maxByOrNull { it.first }?.second
+    }
+
+    private val followedInSession = mutableSetOf<String>()
+
+    private fun tryClickFollowInHeader(root: AccessibilityNodeInfo, inputTop: Int, chatKey: String, store: AutoReplyStore) {
+        if (chatKey in followedInSession) return
+        val maxHeaderBottom = (resources.displayMetrics.heightPixels * 0.24f).toInt().coerceAtMost(inputTop - 80)
+        var followTarget: AccessibilityNodeInfo? = null
+        walk(root) { node ->
+            if (followTarget != null || !node.isVisibleToUser || node.isEditable) return@walk
+            val r = Rect().also { node.getBoundsInScreen(it) }
+            if (r.bottom > maxHeaderBottom) return@walk
+            val txt = node.text?.toString().orEmpty()
+            val desc = node.contentDescription?.toString().orEmpty()
+            if (InAppChatLogic.isFollowButtonText(txt) || InAppChatLogic.isFollowButtonText(desc)) {
+                followTarget = findClickableUpwards(node)
+            }
+        }
+        val btn = followTarget ?: return
+        if (btn.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            followedInSession.add(chatKey)
+            store.log("SoulChill: ضغطنا «متابعة» ✓")
+        }
     }
 
     private fun walk(node: AccessibilityNodeInfo, visitor: (AccessibilityNodeInfo) -> Unit) {

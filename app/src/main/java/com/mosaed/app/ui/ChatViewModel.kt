@@ -10,6 +10,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.mosaed.app.BuildConfig
 import com.mosaed.app.data.ApiException
+import com.mosaed.app.autoreply.AutoReplyStore
 import com.mosaed.app.data.AssistantSettings
 import com.mosaed.app.data.ChatApi
 import com.mosaed.app.data.ChatMessage
@@ -194,7 +195,7 @@ class ChatViewModel(app: Application, private val state: SavedStateHandle) : And
     }
 
     // ---------- الإعدادات ----------
-    fun setEnabled(value: Boolean) { viewModelScope.launch { repo.setEnabled(value) } }
+    fun setEnabled(value: Boolean) { AutoReplyStore(getApplication()).setEnabled(value); viewModelScope.launch { repo.setEnabled(value) } }
     fun setPersona(value: String) { viewModelScope.launch { repo.setPersona(value) } }
     fun setStyle(value: ReplyStyle) { viewModelScope.launch { repo.setStyle(value) } }
 
