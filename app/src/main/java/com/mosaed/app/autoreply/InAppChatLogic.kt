@@ -40,7 +40,7 @@ object InAppChatLogic {
         if (text.length < 2) return true
         if (TIME_ONLY.matches(text)) return true
         if (text.lowercase() in NOISE_WORDS) return true
-        if (text.contains(DEFAULT_LABEL) || text.contains("🤖") || (label.isNotBlank() && text.contains(label.trim()))) {
+        if ((label.isNotBlank() && text.contains(label.trim()))) {
             return true
         }
         val normalized = normalize(text)
