@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">مساعدي</string>
+    <string name="share_label">صياغة رد</string>
+    <string name="auto_reply_label">مساعدي - الرد التلقائي</string>
+    <string name="accessibility_service_label">مساعدي - الرد جوا SoulChill</string>
+    <string name="accessibility_service_desc">بيقرأ الرسائل الواردة جوا شاشة الدردشة في SoulChill وبيبعت ردك التلقائي لحالو بدون ما تضغط شي.</string>
+</resources>

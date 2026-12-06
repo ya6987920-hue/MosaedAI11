@@ -1,0 +1,23 @@
+name = "mosaed-backend"
+main = "worker.js"
+compatibility_date = "2024-09-23"
+
+[vars]
+# المزوّد:
+#  "anthropic" -> Claude عبر Messages API الأصلي (الافتراضي)
+#  "openai"    -> أي مزوّد بصيغة chat/completions (OpenAI، OpenRouter، ...)
+#                 وقتها غيّر AI_BASE_URL و AI_MODEL، مثلاً:
+#                 AI_BASE_URL = "https://openrouter.ai/api/v1"
+AI_PROVIDER = "anthropic"
+AI_BASE_URL = "https://api.anthropic.com/v1"
+AI_MODEL = "claude-haiku-4-5"
+# AI_API_KEY و APP_TOKEN: أسرار، بتنحط بـ  npx wrangler secret put ...  (مو هون)
+
+# حد طلبات: 20 طلب بالدقيقة لكل IP (بيحمي حسابك إذا حدا استخرج APP_TOKEN)
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "1001"
+
+  [ratelimits.simple]
+  limit = 20
+  period = 60
