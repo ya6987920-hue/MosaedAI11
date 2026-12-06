@@ -113,6 +113,17 @@ class InAppChatLogicTest {
         assertNull(InAppChatLogic.pickLatestIncoming(listOf("إرسال"), DEFAULT_LABEL, sent))
     }
 
+    @Test fun skipsQuestBannerAndQuickRepliesAtBottom() {
+        val lines = listOf(
+            "عشان انتي عسوله",
+            "إتمام 10 جولات من الرسائل (المتبقي : 7 يوم)",
+            "3+",
+            "السلام عليكم",
+            "ماذا تعمل؟",
+        )
+        assertEquals("عشان انتي عسوله", InAppChatLogic.pickLatestIncoming(lines, DEFAULT_LABEL, emptySet()))
+    }
+
     @Test fun picksRealIncomingMessageAndStopsAfterQuestLimit() {
         val msg = InAppChatLogic.pickLatestIncoming(listOf("10:40", "كيفك اليوم؟"), DEFAULT_LABEL, emptySet())
         assertEquals("كيفك اليوم؟", msg)

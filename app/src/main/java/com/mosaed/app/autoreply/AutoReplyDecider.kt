@@ -58,7 +58,7 @@ const val GREET_COOLDOWN_MS = 20 * 60_000L
 const val DEFAULT_LABEL = ""
 const val DEFAULT_QUEST_LIMIT = 10
 
-val DEFAULT_IGNORED_NAMES = setOf("soulchill", "سوشيل", "سول شيل", "مكافآت", "rewards", "official", "system", "النظام", "الرسمي", "تنبيه")
+val DEFAULT_IGNORED_NAMES = setOf("soulchill", "سوشيل", "سول شيل", "مكافآت", "rewards", "official", "system", "النظام", "الرسمي", "تنبيه", "تحيات جديدة")
 const val SOULCHILL_PKG = "com.live.soulchill"
 const val SOULCHILL_SUPPORT_EMAIL = "support@soulchill.live"
 

@@ -8,7 +8,7 @@ object InAppChatLogic {
     private val UNREAD_BADGE = Regex("""^([1-9]\d{0,2}|99\+)$""")
     private val NOISE_WORDS = setOf(
         "send", "إرسال", "ارسال", "نشر", "today", "yesterday", "اليوم", "أمس", "امس",
-        "online", "متصل", "اونلاين", "ماذا تعمل؟", "السلام عليكم", "typing...", "يكتب...", "يكتب الآن", "say hi", "قل مرحبا",
+        "online", "متصل", "اونلاين", "ماذا تعمل؟", "السلام عليكم", "قُل شيء...", "قل شيء...", "typing...", "يكتب...", "يكتب الآن", "say hi", "قل مرحبا",
         "اكتب رسالة", "اكتب رسالتك", "type a message", "message", "رسالة",
     )
 
@@ -47,7 +47,7 @@ object InAppChatLogic {
         if (text.length < 2) return true
         if (TIME_ONLY.matches(text)) return true
         if (text.lowercase() in NOISE_WORDS) return true
-        if ("إتمام 10 جولات" in text || "المتبقي :" in text || "3+" == text) return true
+        if ("إتمام 10 جولات" in text || "المتبقي :" in text || "قم بمتابعته" in text || Regex("""^\d+\+$""").matches(text) || text.startsWith("قبل ")) return true
         if (label.isNotBlank() && text.contains(label.trim())) return true
         val normalized = normalize(text)
         return recentlySent.any { normalize(it) == normalized }
@@ -58,9 +58,9 @@ object InAppChatLogic {
         label: String,
         recentlySent: Set<String>,
     ): String? {
-        val last = visibleLines.lastOrNull()?.trim() ?: return null
-        if (isIgnorableMessage(last, label, recentlySent)) return null
-        return last
+        return visibleLines
+            .map { it.trim() }
+            .lastOrNull { !isIgnorableMessage(it, label, recentlySent) }
     }
 
     fun isUnreadBadgeText(raw: String): Boolean {

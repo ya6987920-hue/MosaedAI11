@@ -217,26 +217,67 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         }
     }
 
+    private var openedSoulMateForGreet = false
+
     private suspend fun tryClickGreetButton(root: AccessibilityNodeInfo, store: AutoReplyStore): Boolean {
         val now = System.currentTimeMillis()
-        if (now - store.lastGreetMs() < GREET_COOLDOWN_MS) return false
+        val screenH = resources.displayMetrics.heightPixels
 
+        // 1) إذا نحن جوا شاشة SoulMate، مندوّر على زر «إرسال تحية» تحت
         var greetNode: AccessibilityNodeInfo? = null
+        var isOnSoulMateScreen = false
         walk(root) { node ->
-            if (greetNode != null || !node.isVisibleToUser) return@walk
+            if (!node.isVisibleToUser) return@walk
             val txt = node.text?.toString().orEmpty()
             val desc = node.contentDescription?.toString().orEmpty()
-            if (InAppChatLogic.isGreetButtonText(txt) || InAppChatLogic.isGreetButtonText(desc)) {
-                greetNode = findClickableUpwards(node)
+            if ("توأم روح" in txt || "SoulMate" == txt.trim()) isOnSoulMateScreen = true
+            if (greetNode == null && (InAppChatLogic.isGreetButtonText(txt) || InAppChatLogic.isGreetButtonText(desc))) {
+                greetNode = findClickableUpwards(node) ?: node
             }
         }
-        val target = greetNode ?: return false
+        if (greetNode != null && (now - store.lastGreetMs() >= GREET_COOLDOWN_MS || openedSoulMateForGreet)) {
+            isBusy = true
+            return try {
+                if (greetNode!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    store.setLastGreetMs(now)
+                    store.log("SoulChill: ضغطنا «إرسال تحية» (كل ثلث ساعة) ✓")
+                    delay(700)
+                }
+                if (openedSoulMateForGreet && rootInActiveWindow?.packageName?.toString() == SOULCHILL_PKG) {
+                    openedSoulMateForGreet = false
+                    performGlobalAction(GLOBAL_ACTION_BACK)
+                }
+                true
+            } finally {
+                isBusy = false
+            }
+        }
+        if (isOnSoulMateScreen && openedSoulMateForGreet) {
+            // الزر لسا عليه مؤقت: نرجع فوراً لقائمة المحادثات ونستنى 20 دقيقة
+            store.setLastGreetMs(now)
+            openedSoulMateForGreet = false
+            performGlobalAction(GLOBAL_ACTION_BACK)
+            return true
+        }
+
+        // 2) إذا مرّت 20 دقيقة ونحن بقائمة المحادثات، نضغط «كسب الجوائز» أعلى الشاشة
+        if (now - store.lastGreetMs() < GREET_COOLDOWN_MS) return false
+        var prizeBtn: AccessibilityNodeInfo? = null
+        walk(root) { node ->
+            if (prizeBtn != null || !node.isVisibleToUser) return@walk
+            val r = Rect().also { node.getBoundsInScreen(it) }
+            if (r.top > (screenH * 0.22f).toInt()) return@walk
+            val txt = node.text?.toString().orEmpty()
+            if ("كسب الجوائز" in txt || "Soulmate" in txt) {
+                prizeBtn = findClickableUpwards(node) ?: node
+            }
+        }
+        val target = prizeBtn ?: return false
         isBusy = true
         return try {
             if (target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                store.setLastGreetMs(now)
-                store.log("SoulChill: ضغطنا «إرسال تحية» (كل ثلث ساعة) ✓")
-                delay(700)
+                openedSoulMateForGreet = true
+                delay(800)
                 true
             } else false
         } finally {
@@ -269,7 +310,7 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         // نحصر البحث بالمنطقة الوسطى لقائمة المحادثات فقط (مستحيل يكبس على صور الغلاف/الغرف يلي فوق)
         val minRowTop = (screenH * 0.33f).toInt()
         val maxRowBottom = (screenH * 0.86f).toInt()
-        val minRowWidth = (screenW * 0.65f).toInt()
+        val minRowWidth = (screenW * 0.80f).toInt()
 
         val listNode = findMainVerticalChatList(root, screenH) ?: return
         val history = store.history()
@@ -283,7 +324,7 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
             if (!hasUnreadIndicator(row)) continue
 
             val rowTexts = collectAllTexts(row)
-            if (rowTexts.size < 2) continue
+            if (rowTexts.size < 2 || rowTexts.none { it.startsWith("قبل ") }) continue
             val joined = rowTexts.joinToString(" ").lowercase()
             if ("غرفة" in joined || "حفلة" in joined || "بث" in joined || "room" in joined || "party" in joined || "live" in joined) {
                 continue
@@ -425,6 +466,7 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
     }
 
     private fun collectVisibleMessagesAbove(root: AccessibilityNodeInfo, inputTop: Int): List<String> {
+        val screenW = resources.displayMetrics.widthPixels
         val minTop = (inputTop * 0.14f).toInt()
         val items = mutableListOf<Pair<Int, String>>()
         walk(root) { node ->
@@ -435,7 +477,11 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
             if (txt.isEmpty()) return@walk
             val r = Rect().also { node.getBoundsInScreen(it) }
             if (r.top >= minTop && r.bottom <= inputTop - 8) {
-                items.add(r.bottom to txt)
+                // في واجهة SoulChill العربية: رسائلنا البنفسجية بتكون على اليسار
+                val isMyLeftBubble = r.left < (screenW * 0.18f).toInt() && r.right < (screenW * 0.74f).toInt()
+                if (!isMyLeftBubble) {
+                    items.add(r.bottom to txt)
+                }
             }
         }
         return items.sortedBy { it.first }.map { it.second }
