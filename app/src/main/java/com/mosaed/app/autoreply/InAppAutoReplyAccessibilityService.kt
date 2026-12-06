@@ -33,6 +33,7 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
     private var isBusy = false
     private var lastHandledSignature: String? = null
     private var lastListScanAt = 0L
+    private var lastOpenedChatTitle: String? = null
 
     override fun onDestroy() {
         scope.cancel()
@@ -108,9 +109,17 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
             label = cfg.label,
             recentlySent = store.recentlySentTexts(),
         )
-        val chatTitle = findChatHeader(root, inputRect.top) ?: "soulchill"
+        val headerTitle = findChatHeader(root, inputRect.top)
+        val chatTitle = headerTitle?.takeIf { it != "soulchill" } ?: lastOpenedChatTitle ?: "soulchill"
         val chatKey = "inapp:$chatTitle"
-        tryClickFollowInHeader(root, inputRect.top, chatKey, store)
+        if (InAppChatLogic.isIgnoredAccount(chatTitle, cfg.ignoredNames)) {
+            if (shouldAutoBackNow()) {
+                delay(350)
+                if (rootInActiveWindow?.packageName?.toString() == SOULCHILL_PKG) performGlobalAction(GLOBAL_ACTION_BACK)
+                clearAutoBack()
+            }
+            return
+        }
 
         if (incoming == null) {
             if (shouldAutoBackNow()) {
@@ -123,8 +132,16 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
             return
         }
 
-        val signature = "$chatKey|${InAppChatLogic.normalize(incoming)}"
-        if (signature == lastHandledSignature) return
+        val normIncoming = InAppChatLogic.normalize(incoming)
+        val signature = "$chatKey|$normIncoming"
+        if (signature == lastHandledSignature || store.lastIncomingFor(chatKey) == normIncoming) {
+            if (shouldAutoBackNow()) {
+                delay(350)
+                if (rootInActiveWindow?.packageName?.toString() == SOULCHILL_PKG) performGlobalAction(GLOBAL_ACTION_BACK)
+                clearAutoBack()
+            }
+            return
+        }
 
         val now = System.currentTimeMillis()
         val history = store.history()
@@ -159,7 +176,7 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
                 return
             }
 
-            delay(250)
+            delay(380)
             val afterSetRoot = rootInActiveWindow ?: freshRoot
             if (afterSetRoot.packageName?.toString() != SOULCHILL_PKG) return
             val sendBtn = findSendButton(afterSetRoot, inputRect)
@@ -176,7 +193,11 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
                 )
                 val updated = AutoReplyDecider.record(store.history(), info, now)
                 store.saveHistory(updated)
+                store.setLastIncomingFor(chatKey, normIncoming)
                 val count = updated.countByKey[chatKey] ?: 1
+                if (count >= 4) {
+                    tryClickFollowInHeader(afterSetRoot, inputRect.top, chatKey, store)
+                }
                 val progress = if (cfg.maxRepliesPerChat > 0) " ($count/${cfg.maxRepliesPerChat})" else " (#$count)"
                 store.log("SoulChill ($chatTitle): انبعت $kind$progress ✓")
 
@@ -246,8 +267,8 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         val screenW = dm.widthPixels
         val screenH = dm.heightPixels
         // نحصر البحث بالمنطقة الوسطى لقائمة المحادثات فقط (مستحيل يكبس على صور الغلاف/الغرف يلي فوق)
-        val minRowTop = (screenH * 0.28f).toInt()
-        val maxRowBottom = (screenH * 0.88f).toInt()
+        val minRowTop = (screenH * 0.33f).toInt()
+        val maxRowBottom = (screenH * 0.86f).toInt()
         val minRowWidth = (screenW * 0.65f).toInt()
 
         val listNode = findMainVerticalChatList(root, screenH) ?: return
@@ -269,12 +290,14 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
             }
 
             val title = InAppChatLogic.extractChatRowTitle(rowTexts) ?: "chat_$i"
+            if (InAppChatLogic.isIgnoredAccount(joined, cfg.ignoredNames) || InAppChatLogic.isIgnoredAccount(title, cfg.ignoredNames)) continue
             val chatKey = "inapp:$title"
             if (!InAppChatLogic.canReplyInApp(cfg, history, chatKey, now)) continue
 
             val clickTarget = findClickableNode(row) ?: continue
             isBusy = true
             try {
+                lastOpenedChatTitle = title
                 requestAutoBack()
                 if (clickTarget.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
                     store.log("SoulChill: فتحنا محادثة ($title)")
@@ -426,7 +449,7 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
             val cls = node.className?.toString().orEmpty()
             if (!cls.endsWith("TextView")) return@walk
             val txt = node.text?.toString()?.trim().orEmpty()
-            if (txt.length < 2) return@walk
+            if (txt.length < 2 || InAppChatLogic.isFollowButtonText(txt) || txt.lowercase() in setOf("متصل", "اونلاين", "online", "يكتب...", "typing...")) return@walk
             val r = Rect().also { node.getBoundsInScreen(it) }
             if (r.top in 1..maxTop) {
                 if (best == null || r.top < best!!.first) best = r.top to txt
@@ -438,9 +461,9 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
     private fun findSendButton(root: AccessibilityNodeInfo, inputRect: Rect): AccessibilityNodeInfo? {
         val near = mutableListOf<Pair<Int, AccessibilityNodeInfo>>()
         walk(root) { node ->
-            if (!node.isVisibleToUser || node.isEditable || !node.isClickable) return@walk
+            if (!node.isVisibleToUser || node.isEditable) return@walk
             val r = Rect().also { node.getBoundsInScreen(it) }
-            if (r.bottom < inputRect.top - 100 || r.top > inputRect.bottom + 100) return@walk
+            if (r.bottom < inputRect.top - 250 || r.top > inputRect.bottom + 250) return@walk
 
             val desc = node.contentDescription?.toString().orEmpty().lowercase()
             val txt = node.text?.toString().orEmpty().lowercase()
@@ -450,8 +473,11 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
                 "إرسال" in txt || "ارسال" in txt || "send" in txt || "send" in desc || "إرسال" in desc || "send" in id -> 100
                 else -> 0
             }
-            // أمان تام: ما منكبس أي أيقونة غير معروفة (مثل الصور/المقاطع/المايك) أبداً
-            if (score > 0) near.add(score to node)
+            // إذا كلمة «نشر» جوا حاوية قابلة للضغط (Parent)، منلاقي الأب القابل للضغط
+            if (score > 0) {
+                val target = findClickableUpwards(node) ?: node
+                near.add(score to target)
+            }
         }
         return near.maxByOrNull { it.first }?.second
     }

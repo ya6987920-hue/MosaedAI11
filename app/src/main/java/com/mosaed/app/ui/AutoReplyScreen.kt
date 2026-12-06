@@ -63,6 +63,7 @@ fun AutoReplyScreen(onBack: () -> Unit) {
 
     var query by rememberSaveable { mutableStateOf("") }
     var label by rememberSaveable { mutableStateOf(cfg.label) }
+    var ignoredText by rememberSaveable { mutableStateOf(store.ignoredNamesRaw()) }
 
     LifecycleResumeEffect(Unit) {
         hasAccess = NotificationManagerCompat.getEnabledListenerPackages(ctx).contains(ctx.packageName)
@@ -224,6 +225,16 @@ fun AutoReplyScreen(onBack: () -> Unit) {
             }
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = ignoredText,
+                        onValueChange = { ignoredText = it.take(1000) },
+                        label = { Text("أسماء لا ترد عليها (مثل حساب بنت معيّنة - كل اسم بسطر)") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedButton(onClick = { update { store.setIgnoredNamesRaw(ignoredText.trim()) } }) {
+                        Text("حفظ قائمة التجاهل")
+                    }
+                    Spacer(Modifier.height(4.dp))
                     Text("مهمة الرسائل (سقف الردود لكل شخص)", style = MaterialTheme.typography.titleSmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(6 to "6 ردود", 10 to "10 ردود", 20 to "20 رد", 0 to "بلا حد").forEach { (limit, lbl) ->

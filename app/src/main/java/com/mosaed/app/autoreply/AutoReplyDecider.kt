@@ -28,6 +28,7 @@ data class AutoReplyConfig(
     val inAppEnabled: Boolean = true,
     val autoOpenUnread: Boolean = true,
     val autoGreetEnabled: Boolean = true,
+    val ignoredNames: Set<String> = DEFAULT_IGNORED_NAMES,
 )
 
 data class ReplyHistory(
@@ -57,6 +58,7 @@ const val GREET_COOLDOWN_MS = 20 * 60_000L
 const val DEFAULT_LABEL = ""
 const val DEFAULT_QUEST_LIMIT = 10
 
+val DEFAULT_IGNORED_NAMES = setOf("soulchill", "سوشيل", "سول شيل", "مكافآت", "rewards", "official", "system", "النظام", "الرسمي", "تنبيه")
 const val SOULCHILL_PKG = "com.live.soulchill"
 const val SOULCHILL_SUPPORT_EMAIL = "support@soulchill.live"
 

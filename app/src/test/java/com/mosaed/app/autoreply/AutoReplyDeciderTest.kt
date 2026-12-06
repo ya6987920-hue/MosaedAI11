@@ -86,6 +86,13 @@ class InAppChatLogicTest {
         assertEquals("رسالة 1", InAppChatLogic.pickCustomReply(six, "", 6))
     }
 
+    @Test fun ignoresBlacklistedAccounts() {
+        val ignored = DEFAULT_IGNORED_NAMES + "نور"
+        assertTrue(InAppChatLogic.isIgnoredAccount("SoulChill مكافآت", ignored))
+        assertTrue(InAppChatLogic.isIgnoredAccount("نور الشام", ignored))
+        assertFalse(InAppChatLogic.isIgnoredAccount("أحمد", ignored))
+    }
+
     @Test fun detectsFollowButtonStrictly() {
         assertTrue(InAppChatLogic.isFollowButtonText("متابعة"))
         assertTrue(InAppChatLogic.isFollowButtonText("+ متابعة"))

@@ -8,7 +8,7 @@ object InAppChatLogic {
     private val UNREAD_BADGE = Regex("""^([1-9]\d{0,2}|99\+)$""")
     private val NOISE_WORDS = setOf(
         "send", "إرسال", "ارسال", "نشر", "today", "yesterday", "اليوم", "أمس", "امس",
-        "online", "متصل", "typing...", "يكتب...", "يكتب الآن", "say hi", "قل مرحبا",
+        "online", "متصل", "اونلاين", "ماذا تعمل؟", "السلام عليكم", "typing...", "يكتب...", "يكتب الآن", "say hi", "قل مرحبا",
         "اكتب رسالة", "اكتب رسالتك", "type a message", "message", "رسالة",
     )
 
@@ -21,6 +21,11 @@ object InAppChatLogic {
             if (lines.isNotEmpty()) lines else DEFAULT_CUSTOM_REPLIES
         }
         return pool[replyIndex.coerceAtLeast(0) % pool.size]
+    }
+
+    fun isIgnoredAccount(nameOrTexts: String, ignoredNames: Set<String>): Boolean {
+        val low = nameOrTexts.lowercase()
+        return ignoredNames.any { it.isNotBlank() && it.trim().lowercase() in low }
     }
 
     fun isFollowButtonText(raw: String): Boolean {
@@ -42,6 +47,7 @@ object InAppChatLogic {
         if (text.length < 2) return true
         if (TIME_ONLY.matches(text)) return true
         if (text.lowercase() in NOISE_WORDS) return true
+        if ("إتمام 10 جولات" in text || "المتبقي :" in text || "3+" == text) return true
         if (label.isNotBlank() && text.contains(label.trim())) return true
         val normalized = normalize(text)
         return recentlySent.any { normalize(it) == normalized }

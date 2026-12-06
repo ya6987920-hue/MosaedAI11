@@ -27,6 +27,7 @@ class AutoReplyStore(context: Context) {
         inAppEnabled = prefs.getBoolean("in_app_enabled", true),
         autoOpenUnread = prefs.getBoolean("auto_open_unread", true),
         autoGreetEnabled = prefs.getBoolean("auto_greet_enabled", true),
+        ignoredNames = ignoredNames(),
     )
 
     fun customReplies(): List<String> {
@@ -43,6 +44,16 @@ class AutoReplyStore(context: Context) {
         val padded = List(6) { i -> replies.getOrNull(i)?.take(300)?.trim().orEmpty() }
         prefs.edit().putString("custom_replies", JSONArray(padded).toString()).apply()
     }
+
+    fun ignoredNamesRaw(): String = prefs.getString("ignored_names_raw", "") ?: ""
+    fun setIgnoredNamesRaw(raw: String) = prefs.edit().putString("ignored_names_raw", raw.take(1000)).apply()
+    fun ignoredNames(): Set<String> {
+        val user = ignoredNamesRaw().split('\n', ',', '،').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+        return DEFAULT_IGNORED_NAMES + user
+    }
+
+    fun lastIncomingFor(chatKey: String): String? = prefs.getString("last_in_$chatKey", null)
+    fun setLastIncomingFor(chatKey: String, msg: String) = prefs.edit().putString("last_in_$chatKey", msg).apply()
 
     fun lastGreetMs(): Long = prefs.getLong("last_greet_ms", 0L)
     fun setLastGreetMs(ms: Long) = prefs.edit().putLong("last_greet_ms", ms).apply()
