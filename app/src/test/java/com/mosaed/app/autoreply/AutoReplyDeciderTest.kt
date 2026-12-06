@@ -59,9 +59,7 @@ class AutoReplyDeciderTest {
         val questCfg = cfg.copy(maxRepliesPerChat = 10, cooldownMs = 0)
         var h = ReplyHistory()
         repeat(10) { i -> h = AutoReplyDecider.record(h, info(key = "ahmad", time = i.toLong()), now = i * 1000L) }
-        // خلّصنا ١٠ ردود مع أحمد -> منوقف الرد عليه
         assertTrue(AutoReplyDecider.decide(info(key = "ahmad", time = 99), questCfg, h, now = 20_000L) is Decision.Ignore)
-        // بس شخص تاني لسا منرد عليه عادي
         assertEquals(Decision.Reply, AutoReplyDecider.decide(info(key = "sara", time = 99), questCfg, h, now = 20_000L))
     }
 
@@ -73,25 +71,18 @@ class AutoReplyDeciderTest {
         assertEquals(setOf("late"), h.lastByKey.keys)
     }
 
-    @Test fun labelIsAlwaysAdded() {
-        assertEquals("تسلم\n🤖 رد تلقائي", AutoReplyDecider.composeReply(" تسلم ", DEFAULT_LABEL))
-        assertEquals("تسلم\n(رد تلقائي)", AutoReplyDecider.composeReply("تسلم", "(رد تلقائي)"))
+    @Test fun labelIsOptionalAndCleanByDefault() {
+        assertEquals("تسلم", AutoReplyDecider.composeReply(" تسلم ", ""))
+        assertEquals("تسلم\n❤️❤️", AutoReplyDecider.composeReply("تسلم", "❤️❤️"))
+        assertEquals("تسلم\n❤️❤️", AutoReplyDecider.composeReply("تسلم\n❤️❤️", "❤️❤️"))
     }
-
-    @Test fun labelCannotBeRemovedOrDisguised() {
-        assertEquals("تسلم\n$DEFAULT_LABEL", AutoReplyDecider.composeReply("تسلم", ""))
-        assertEquals("تسلم\n$DEFAULT_LABEL", AutoReplyDecider.composeReply("تسلم", "أحمد"))
-    }
-
-    @Test fun labelNotDuplicated() =
-        assertEquals("تسلم\n$DEFAULT_LABEL", AutoReplyDecider.composeReply("تسلم\n$DEFAULT_LABEL", DEFAULT_LABEL))
 }
 
 class InAppChatLogicTest {
     @Test fun ignoresTimestampsOwnRepliesAndNoise() {
-        val sent = setOf("أهلين 👋 هلق مو فاضي\n🤖 رد تلقائي")
+        val sent = setOf("أهلين 👋 كيفك؟")
         assertNull(InAppChatLogic.pickLatestIncoming(listOf("مرحبا", "10:42 PM"), DEFAULT_LABEL, sent))
-        assertNull(InAppChatLogic.pickLatestIncoming(listOf("مرحبا", "أهلين 👋 هلق مو فاضي\n🤖 رد تلقائي"), DEFAULT_LABEL, sent))
+        assertNull(InAppChatLogic.pickLatestIncoming(listOf("مرحبا", "أهلين 👋 كيفك؟"), DEFAULT_LABEL, sent))
         assertNull(InAppChatLogic.pickLatestIncoming(listOf("إرسال"), DEFAULT_LABEL, sent))
     }
 

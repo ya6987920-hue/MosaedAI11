@@ -13,6 +13,28 @@ object InAppChatLogic {
         "اكتب رسالة", "اكتب رسالتك", "type a message", "message", "رسالة",
     )
 
+    private val VARIED_REPLIES = listOf(
+        "أهلين 👋 كيفك؟",
+        "هلا والله، شو الأخبار؟",
+        "منور يا غالي ✨",
+        "يسعد أوقاتك 🌸",
+        "أهلين فيك، تمام الحمدلله وإنت؟",
+        "هلا بك، شو عامل اليوم؟",
+        "تشرفنا يا طيب 🙏",
+        "مساء الخير، كيف أمورك؟",
+        "الله يسعدك، كله تمام 🙌",
+        "أهلين، سررت بالحكي معك 😊",
+    )
+
+    fun pickVariedReply(fallbackText: String, replyIndex: Int): String {
+        val pool = if (fallbackText.isNotBlank() && fallbackText != DEFAULT_AUTO_REPLY) {
+            listOf(fallbackText.trim()) + VARIED_REPLIES
+        } else {
+            VARIED_REPLIES
+        }
+        return pool[replyIndex.coerceAtLeast(0) % pool.size]
+    }
+
     fun isIgnorableMessage(raw: String, label: String, recentlySent: Set<String>): Boolean {
         val text = raw.trim()
         if (text.length < 2) return true

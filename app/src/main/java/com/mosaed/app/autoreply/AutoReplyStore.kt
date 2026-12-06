@@ -29,7 +29,7 @@ class AutoReplyStore(context: Context) {
 
     fun setEnabled(v: Boolean) = prefs.edit().putBoolean("enabled", v).apply()
     fun setTargets(v: Set<String>) = prefs.edit().putStringSet("targets", HashSet(v)).apply()
-    fun setText(v: String) = prefs.edit().putString("text", v.take(500)).apply()
+    fun setText(v: String) = prefs.edit().putString("text", v.take(2500)).apply()
     fun setStrict(v: Boolean) = prefs.edit().putBoolean("strict", v).apply()
     fun setCooldownMs(ms: Long) = prefs.edit().putLong("cooldown_ms", ms).apply()
     fun setMaxRepliesPerChat(limit: Int) = prefs.edit().putInt("max_replies_per_chat", limit).apply()

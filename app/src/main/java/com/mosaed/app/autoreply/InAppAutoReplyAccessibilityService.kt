@@ -20,11 +20,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 /**
- * خدمة إمكانية الوصول للرد التلقائي جوا تطبيق SoulChill مباشرة:
- * 1) إذا كنت جوا محادثة: بتقرأ آخر رسالة واردة، بتكتب الرد وبتضغط إرسال لحالها.
- * 2) إذا كنت واقف على قائمة المحادثات (وضع السهر): بتلاقي المحادثة يلي عليها شارة/رسالة غير مقروءة،
- *    بتفتحها لحالها، بترد، وبترجع لقائمة المحادثات تلقائياً!
- * 3) بتعد الردود لكل شخص (مثلاً ١٠ ردود لمهمة الرسائل) وبس تخلص بتوقّف الرد عليه لحالها.
+ * خدمة إمكانية الوصول للرد التلقائي جوا تطبيق SoulChill فقط:
+ * - تتحقق دائماً من إن النافذة النشطة هي SoulChill (حتى ما تكتب بأي تطبيق تاني متل Gemini).
+ * - جوا المحادثة: بتقرأ آخر رسالة، بتنوع الردود، وبتبعت لحالها لحد سقف المهمة (١٠ ردود).
+ * - بقائمة المحادثات (وضع السهر): بتلاقي قائمة المحادثات الطولية، بتفتح غير المقروء، بترد، وبترجع.
  */
 class InAppAutoReplyAccessibilityService : AccessibilityService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -62,6 +61,9 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
     private suspend fun processActiveWindow(store: AutoReplyStore) {
         if (isBusy) return
         val root = rootInActiveWindow ?: return
+        // حماية حاسمة: تأكد إن الشاشة المفتوحة فعلاً هي SoulChill قبل أي قراءة أو كتابة
+        if (root.packageName?.toString() != SOULCHILL_PKG) return
+
         val cfg = store.config()
         if (!cfg.enabled || !cfg.inAppEnabled) return
 
@@ -90,7 +92,9 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         if (incoming == null) {
             if (shouldAutoBackNow()) {
                 delay(400)
-                performGlobalAction(GLOBAL_ACTION_BACK)
+                if (rootInActiveWindow?.packageName?.toString() == SOULCHILL_PKG) {
+                    performGlobalAction(GLOBAL_ACTION_BACK)
+                }
                 clearAutoBack()
             }
             return
@@ -104,7 +108,9 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         if (!InAppChatLogic.canReplyInApp(cfg, history, chatKey, now)) {
             if (shouldAutoBackNow()) {
                 delay(400)
-                performGlobalAction(GLOBAL_ACTION_BACK)
+                if (rootInActiveWindow?.packageName?.toString() == SOULCHILL_PKG) {
+                    performGlobalAction(GLOBAL_ACTION_BACK)
+                }
                 clearAutoBack()
             }
             return
@@ -114,21 +120,25 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         lastHandledSignature = signature
         try {
             val smart = if (cfg.aiMode) aiReply(incoming) else null
-            val replyText = AutoReplyDecider.composeReply(smart ?: cfg.text, cfg.label)
-            val kind = if (smart != null) "رد ذكي" else "رد ثابت"
+            val currentCount = history.countByKey[chatKey] ?: 0
+            val baseBody = smart ?: InAppChatLogic.pickVariedReply(cfg.text, currentCount)
+            val replyText = AutoReplyDecider.composeReply(baseBody, cfg.label)
+            val kind = if (smart != null) "رد ذكي" else "رد متنوع"
 
             val freshRoot = rootInActiveWindow ?: return
+            if (freshRoot.packageName?.toString() != SOULCHILL_PKG) return
             val freshInput = findChatInput(freshRoot) ?: return
             val args = Bundle().apply {
                 putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, replyText)
             }
             if (!freshInput.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) {
-                store.log("SoulChill (جوا التطبيق): ما قدرنا نكتب بحقل الدردشة")
+                store.log("SoulChill ($chatTitle): ما قدرنا نكتب بحقل الدردشة")
                 return
             }
 
             delay(250)
             val afterSetRoot = rootInActiveWindow ?: freshRoot
+            if (afterSetRoot.packageName?.toString() != SOULCHILL_PKG) return
             val sendBtn = findSendButton(afterSetRoot, inputRect)
             if (sendBtn != null && sendBtn.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
                 store.recordSentText(replyText)
@@ -152,7 +162,9 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
 
                 if (shouldAutoBackNow()) {
                     delay(650)
-                    performGlobalAction(GLOBAL_ACTION_BACK)
+                    if (rootInActiveWindow?.packageName?.toString() == SOULCHILL_PKG) {
+                        performGlobalAction(GLOBAL_ACTION_BACK)
+                    }
                     clearAutoBack()
                 }
             } else {
@@ -173,13 +185,14 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         if (now - lastListScanAt < 1200L) return
         lastListScanAt = now
 
-        val listNode = findScrollableList(root) ?: return
+        val listNode = findMainVerticalChatList(root) ?: return
         val history = store.history()
         for (i in 0 until listNode.childCount) {
             val row = listNode.getChild(i) ?: continue
-            if (!row.isVisibleToUser || !row.isClickable) continue
+            if (!row.isVisibleToUser) continue
             if (!hasUnreadIndicator(row)) continue
 
+            val clickTarget = findClickableNode(row) ?: continue
             val rowTexts = collectAllTexts(row)
             val title = InAppChatLogic.extractChatRowTitle(rowTexts) ?: "chat_$i"
             val chatKey = "inapp:$title"
@@ -188,7 +201,7 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
             isBusy = true
             try {
                 requestAutoBack()
-                if (row.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                if (clickTarget.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
                     store.log("SoulChill: فتحنا محادثة غير مقروءة ($title)")
                     delay(900)
                 } else {
@@ -201,12 +214,27 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun findScrollableList(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-        var found: AccessibilityNodeInfo? = null
+    /** منختار أطول قائمة عمودية بالصفحة (حتى نتجنب شريط الصور الأفقي يلي فوق). */
+    private fun findMainVerticalChatList(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        val lists = mutableListOf<Pair<Int, AccessibilityNodeInfo>>()
         walk(root) { node ->
-            if (found != null || !node.isVisibleToUser) return@walk
+            if (!node.isVisibleToUser || node.childCount <= 0) return@walk
             val cls = node.className?.toString().orEmpty()
-            if ((cls.contains("RecyclerView") || cls.contains("ListView")) && node.childCount > 0) {
+            if (cls.contains("RecyclerView") || cls.contains("ListView")) {
+                val r = Rect().also { node.getBoundsInScreen(it) }
+                if (r.height() > 300) {
+                    lists.add(r.height() to node)
+                }
+            }
+        }
+        return lists.maxByOrNull { it.first }?.second
+    }
+
+    private fun findClickableNode(row: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        if (row.isClickable) return row
+        var found: AccessibilityNodeInfo? = null
+        walk(row) { node ->
+            if (found == null && node.isVisibleToUser && node.isClickable) {
                 found = node
             }
         }
@@ -218,7 +246,14 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         walk(row) { node ->
             if (unread || !node.isVisibleToUser) return@walk
             val id = node.viewIdResourceName.orEmpty().lowercase()
-            if ("unread" in id || "badge" in id || "red_dot" in id || "dot" in id || "msg_num" in id) {
+            if ("unread" in id || "badge" in id || "red_dot" in id || "red_point" in id ||
+                "point" in id || "dot" in id || "msg_num" in id || "count" in id || "tip" in id
+            ) {
+                unread = true
+                return@walk
+            }
+            val desc = node.contentDescription?.toString().orEmpty().lowercase()
+            if ("unread" in desc || "غير مقروء" in desc) {
                 unread = true
                 return@walk
             }

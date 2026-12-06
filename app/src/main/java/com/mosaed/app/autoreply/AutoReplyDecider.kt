@@ -24,7 +24,7 @@ data class AutoReplyConfig(
     val maxPerHour: Int = Int.MAX_VALUE,          // بدون سقف بالساعة: يرد قد ما فيه
     val maxRepliesPerChat: Int = DEFAULT_QUEST_LIMIT, // سقف الردود لكل شخص (10 لمهمة الرسائل، 0 = بلا حد)
     val aiMode: Boolean = false,                  // رد ذكي حسب الرسالة بدل النص الثابت
-    val label: String = DEFAULT_LABEL,            // علامة «رد تلقائي» بآخر كل رد
+    val label: String = DEFAULT_LABEL,            // علامة اختيارية بآخر كل رد (افتراضياً فاضية)
     val inAppEnabled: Boolean = true,             // الرد التلقائي جوا التطبيق (Accessibility)
     val autoOpenUnread: Boolean = true,           // فتح المحادثات الجديدة من القائمة، الرد، والرجوع تلقائياً
 )
@@ -42,9 +42,9 @@ sealed interface Decision {
     data class Ignore(val reason: String) : Decision
 }
 
-const val DEFAULT_AUTO_REPLY = "أهلين 👋 هلق مو فاضي، برجعلك بأقرب وقت 🙏"
+const val DEFAULT_AUTO_REPLY = "أهلين 👋 كيفك؟"
 const val HOUR_MS = 60 * 60_000L
-const val DEFAULT_LABEL = "🤖 رد تلقائي"
+const val DEFAULT_LABEL = ""
 const val DEFAULT_QUEST_LIMIT = 10
 
 /** اسم حزمة SoulChill الرسمي على Google Play (تم التحقق منه بالبحث وبملف الـ APK). */
@@ -90,14 +90,11 @@ object AutoReplyDecider {
         else -> Decision.Ignore("التطبيق ما بيدعم رد مباشر")
     }
 
-    /**
-     * الرد النهائي = النص + علامة إنو رد تلقائي. العلامة قابلة للتعديل بس مش للحذف:
-     * إذا فضيت أو ما عاد فيها «تلقائي» أو 🤖 منرجع للافتراضية.
-     */
+    /** الرد النهائي = النص فقط (أو مع العلامة الاختيارية إذا كتبها المستخدم). */
     fun composeReply(body: String, label: String): String {
-        val tag = label.trim().takeIf { it.contains("تلقائي") || it.contains("🤖") } ?: DEFAULT_LABEL
+        val tag = label.trim()
         val b = body.trim()
-        return if (b.endsWith(tag)) b else "$b\n$tag"
+        return if (tag.isEmpty() || b.endsWith(tag)) b else "$b\n$tag"
     }
 
     /** بيسجّل إنو تعاملنا مع الإشعار، بيزيد عداد الشخص، وبينضّف القديم. */

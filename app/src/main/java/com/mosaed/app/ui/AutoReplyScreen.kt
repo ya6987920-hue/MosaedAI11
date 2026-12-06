@@ -152,8 +152,8 @@ fun AutoReplyScreen(onBack: () -> Unit) {
             }
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("نص الرد", style = MaterialTheme.typography.titleMedium)
-                    OutlinedTextField(value = text, onValueChange = { text = it.take(500) }, modifier = Modifier.fillMaxWidth())
+                    Text("نصوص الرد (اكتب رسالة بكل سطر، وبيرسلهم بالترتيب)", style = MaterialTheme.typography.titleMedium)
+                    OutlinedTextField(value = text, onValueChange = { text = it.take(2500) }, modifier = Modifier.fillMaxWidth())
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { update { store.setText(text.trim()) } }, enabled = text.isNotBlank()) { Text("حفظ النص") }
                         if (text.trim() == cfg.text) Text("محفوظ ✓", color = MaterialTheme.colorScheme.primary)
@@ -174,7 +174,7 @@ fun AutoReplyScreen(onBack: () -> Unit) {
                     }
                     OutlinedTextField(
                         value = label, onValueChange = { label = it.take(40) }, singleLine = true,
-                        label = { Text("علامة الرد التلقائي (لازم فيها «تلقائي» أو 🤖)") },
+                        label = { Text("علامة بآخر الرد (اختياري - اتركه فاضي لإرسال الرد صافي)") },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
