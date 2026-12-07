@@ -1,3 +1,8 @@
+data class ChatBubble(
+    val text: String,
+    val fromMe: Boolean,
+)
+
 package com.mosaed.app.autoreply
 
 /**
@@ -50,6 +55,31 @@ object InAppChatLogic {
         if ("إتمام 10 جولات" in text || "المتبقي :" in text || "قم بمتابعته" in text || Regex("""^\d+\+$""").matches(text) || text.startsWith("قبل ")) return true
         if (label.isNotBlank() && text.contains(label.trim())) return true
         return false
+    }
+
+    /**
+     * يقرأ تسلسل المحادثة (رسائلي vs رسائل الطرف الآخر):
+     * - يتجاهل شريط المهمة والتوقيت والأزرار.
+     * - إذا وجد رسائل للطرف الآخر بعد آخر رسالة لي، يرجع آخر رسالة لم يُرد عليها (حتى لو كرر نفس الكلمة مثل "مرحبا").
+     * - إذا لم يكن هناك رسالة لي ظاهرة بالشاشة، يرجع آخر رسالة للطرف الآخر.
+     */
+    fun findUnrepliedIncoming(
+        bubbles: List<ChatBubble>,
+        label: String,
+        recentlySent: Set<String>,
+    ): String? {
+        val meaningful = bubbles
+            .map { it.copy(text = it.text.trim()) }
+            .filter { !isUiNoiseOrTimestamp(it.text, label) }
+        if (meaningful.isEmpty()) return null
+
+        val isMine: (ChatBubble) -> Boolean = { b ->
+            b.fromMe || recentlySent.any { normalize(it) == normalize(b.text) }
+        }
+        val lastMyIdx = meaningful.indexOfLast { isMine(it) }
+        val afterMine = if (lastMyIdx >= 0) meaningful.drop(lastMyIdx + 1) else meaningful
+        val lastIncoming = afterMine.lastOrNull { !isMine(it) } ?: return null
+        return lastIncoming.text
     }
 
     fun pickLatestIncoming(

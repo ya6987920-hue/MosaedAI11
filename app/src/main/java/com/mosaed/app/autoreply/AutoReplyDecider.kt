@@ -54,7 +54,7 @@ val DEFAULT_CUSTOM_REPLIES = listOf(
     "العمر كله يقلبي",
 )
 const val HOUR_MS = 60 * 60_000L
-const val GREET_COOLDOWN_MS = 20 * 60_000L
+const val GREET_COOLDOWN_MS = 3 * 60 * 60_000L
 const val DEFAULT_LABEL = ""
 const val DEFAULT_QUEST_LIMIT = 10
 

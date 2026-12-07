@@ -78,6 +78,34 @@ class AutoReplyDeciderTest {
 }
 
 class InAppChatLogicTest {
+    @Test fun handlesContinuousMultiTurnConversationMsg1To6() {
+        val sent = mutableSetOf<String>()
+        val six = listOf("أهلين", "كيفك؟", "منين؟", "سوريا", "قدي عمرك", "العمر كله")
+
+        // الرسالة 1 من الشخص
+        val b1 = listOf(ChatBubble("مرحبا", fromMe = false), ChatBubble("إتمام 10 جولات", fromMe = false))
+        assertEquals("مرحبا", InAppChatLogic.findUnrepliedIncoming(b1, "", sent))
+        val r1 = InAppChatLogic.pickCustomReply(six, "", 0)
+        assertEquals("أهلين", r1)
+        sent.add(r1)
+
+        // إذا لم يرد الشخص بعد (آخر رسالة هي ردي) -> لا يكرر الرد
+        val bAfter1 = b1 + ChatBubble(r1, fromMe = true)
+        assertNull(InAppChatLogic.findUnrepliedIncoming(bAfter1, "", sent))
+
+        // الرسالة 2 من الشخص (حتى لو كرر نفس الكلمة "مرحبا") -> يرد بالرسالة التانية
+        val b2 = bAfter1 + ChatBubble("مرحبا", fromMe = false)
+        assertEquals("مرحبا", InAppChatLogic.findUnrepliedIncoming(b2, "", sent))
+        val r2 = InAppChatLogic.pickCustomReply(six, "", 1)
+        assertEquals("كيفك؟", r2)
+        sent.add(r2)
+
+        // الرسالة 3 من الشخص -> يرد بالرسالة التالتة
+        val b3 = b2 + ChatBubble(r2, fromMe = true) + ChatBubble("تمام الحمدلله", fromMe = false)
+        assertEquals("تمام الحمدلله", InAppChatLogic.findUnrepliedIncoming(b3, "", sent))
+        assertEquals("منين؟", InAppChatLogic.pickCustomReply(six, "", 2))
+    }
+
     @Test fun sendsOneCustomReplyAtATimeInOrder() {
         val six = listOf("رسالة 1", "رسالة 2", "رسالة 3", "رسالة 4", "رسالة 5", "رسالة 6")
         assertEquals("رسالة 1", InAppChatLogic.pickCustomReply(six, "", 0))
