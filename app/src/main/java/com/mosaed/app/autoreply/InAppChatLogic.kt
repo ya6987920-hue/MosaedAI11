@@ -1,9 +1,9 @@
+package com.mosaed.app.autoreply
 data class ChatBubble(
     val text: String,
     val fromMe: Boolean,
 )
 
-package com.mosaed.app.autoreply
 
 /**
  * منطق تحليل رسائل الدردشة وقائمة المحادثات جوا التطبيق بدون اعتماد على Android (بينختبر بـ JUnit).
