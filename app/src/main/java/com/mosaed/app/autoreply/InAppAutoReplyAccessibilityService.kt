@@ -110,7 +110,10 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
             recentlySent = store.recentlySentTexts(),
         )
         val headerTitle = findChatHeader(root, inputRect.top)
-        val chatTitle = headerTitle?.takeIf { it != "soulchill" } ?: lastOpenedChatTitle ?: "soulchill"
+        val chatTitle = (if (shouldAutoBackNow()) lastOpenedChatTitle else null)
+            ?: headerTitle?.takeIf { it != "soulchill" }
+            ?: lastOpenedChatTitle
+            ?: "soulchill"
         val chatKey = "inapp:$chatTitle"
         if (InAppChatLogic.isIgnoredAccount(chatTitle, cfg.ignoredNames)) {
             if (shouldAutoBackNow()) {
@@ -309,9 +312,9 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         val screenW = dm.widthPixels
         val screenH = dm.heightPixels
         // نحصر البحث بالمنطقة الوسطى لقائمة المحادثات فقط (مستحيل يكبس على صور الغلاف/الغرف يلي فوق)
-        val minRowTop = (screenH * 0.33f).toInt()
+        val minRowTop = (screenH * 0.38f).toInt()
         val maxRowBottom = (screenH * 0.86f).toInt()
-        val minRowWidth = (screenW * 0.80f).toInt()
+        val minRowWidth = (screenW * 0.65f).toInt()
 
         val listNode = findMainVerticalChatList(root, screenH) ?: return
         val history = store.history()
@@ -321,11 +324,11 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
             val r = Rect().also { row.getBoundsInScreen(it) }
             // تجاهل أي عنصر فوق (شريط الصور/الغرف) أو عنصر ضيق مو صف محادثة كامل
             if (r.top < minRowTop || r.bottom > maxRowBottom) continue
-            if (r.width() < minRowWidth || r.height() !in 80..380) continue
+            if (r.width() < minRowWidth || r.height() !in 70..550) continue
             if (!hasUnreadIndicator(row)) continue
 
             val rowTexts = collectAllTexts(row)
-            if (rowTexts.size < 2 || rowTexts.none { it.startsWith("قبل ") }) continue
+            if (rowTexts.size < 2 || rowTexts.none { "قبل " in it || "دقيقة" in it || "ساعة" in it || "ثانية" in it || "أمس" in it || "اليوم" in it }) continue
             val joined = rowTexts.joinToString(" ").lowercase()
             if ("غرفة" in joined || "حفلة" in joined || "بث" in joined || "room" in joined || "party" in joined || "live" in joined) {
                 continue
