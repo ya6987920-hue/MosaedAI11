@@ -41,7 +41,8 @@ object InAppChatLogic {
 
     fun isGreetConfirmNowText(raw: String): Boolean {
         val t = raw.trim()
-        return "أرسل تحية الآن" in t || "ارسل تحية الان" in t || "ارسل تحيه الان" in t || "أرسل تحيّة الآن" in t
+        return "أرسل الآن" in t || "ارسل الان" in t || "أرسل الان" in t || "ارسل الآن" in t ||
+            "أرسل تحية الآن" in t || "ارسل تحية الان" in t || "ارسل تحيه الان" in t || "أرسل تحيّة الآن" in t
     }
 
     fun isDoneButtonText(raw: String): Boolean {
