@@ -112,6 +112,11 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         val cfg = store.config()
         if (!cfg.enabled || !cfg.inAppEnabled) return
 
+        // أولاً وقبل فحص حقل الكتابة: دورة التحية (لأن نافذة «تحية اليوم» فيها مربع كتابة!)
+        if (cfg.autoGreetEnabled && tryHandleGreetFlow(root, store)) {
+            return
+        }
+
         val inputNode = findChatInput(root)
         if (inputNode == null) {
             if (shouldAutoBackNow() && looksLikeRoomScreen(root)) {
@@ -123,17 +128,12 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
                 return
             }
 
-            // أولاً: دورة التحية كل ثلث ساعة (كسب الجوائز -> إرسال تحية -> أرسل تحية الآن -> تم -> رجوع)
-            if (cfg.autoGreetEnabled && tryHandleGreetFlow(root, store)) {
-                return
-            }
-
             // إذا رجع التطبيق على تبويب «الكوكب» أو «حفلة» أو غيره، نرجع تلقائياً لتبويب «رسائل»
             if (ensureOnMessagesTab(root, store)) {
                 return
             }
 
-            // ثانياً: فتح المحادثات (الجديدة أولاً، ثم القديمة يلي ما خلّصت الـ 6 رسائل) مع النزول والصعود
+            // فتح المحادثات غير المقروءة بأول القائمة فقط (ما منفتح حدا ما بعتلنا رسالة، وما مننزل لتحت)
             if (cfg.autoOpenUnread) {
                 tryOpenChatFromList(root, store, cfg)
             }
@@ -358,7 +358,7 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
             if (!node.isVisibleToUser) return@walk
             val txt = node.text?.toString().orEmpty()
             val desc = node.contentDescription?.toString().orEmpty()
-            if ("توأم روح" in txt || "SoulMate" == txt.trim()) isOnSoulMateScreen = true
+            if ("توأم روح" in txt || "SoulMate" == txt.trim() || "تحية اليوم" in txt || "تم الانتهاء من الانتشار" in txt) isOnSoulMateScreen = true
             if (doneBtn == null && (InAppChatLogic.isDoneButtonText(txt) || InAppChatLogic.isDoneButtonText(desc))) {
                 doneBtn = findClickableUpwards(node) ?: node
             }
@@ -370,17 +370,24 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
             }
         }
 
-        // خطوة 4: إذا طلع زر «تم» بعد «أرسل تحية الآن» -> نكبسه ونرجع للمحادثات
-        if (greetStage == 3 && doneBtn != null) {
+        // خطوة 4: إذا طلع زر «تم» («تم الانتهاء من الانتشار») -> نكبسه ونرجع لقائمة المحادثات
+        if ((greetStage >= 2 || isOnSoulMateScreen) && doneBtn != null) {
             setBusy(true)
             return try {
                 doneBtn!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)
                 store.setLastGreetMs(now)
                 store.log("SoulChill: تمت التحية بنجاح (تم) ✓")
                 greetStage = 0
-                delay(500)
-                if (rootInActiveWindow?.packageName?.toString() == SOULCHILL_PKG) {
-                    performGlobalAction(GLOBAL_ACTION_BACK)
+                delay(650)
+                // نرجع من شاشة SoulMate إلى قائمة المحادثات (مرة أو مرتين إذا لزم)
+                repeat(2) {
+                    val cur = rootInActiveWindow ?: return@repeat
+                    if (cur.packageName?.toString() != SOULCHILL_PKG) return@repeat
+                    val texts = collectAllTexts(cur)
+                    if (texts.any { "توأم روح" in it || "SoulMate" == it.trim() || "تحية اليوم" in it }) {
+                        performGlobalAction(GLOBAL_ACTION_BACK)
+                        delay(500)
+                    }
                 }
                 true
             } finally {
@@ -491,9 +498,8 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         val listNode = findMainVerticalChatList(root, screenH) ?: return
         val history = store.history()
 
-        // نجمع الصفوف المؤهلة: نعطي الأولوية للي عليها إشعار غير مقروء، وإذا ما في مناخد المحادثات القديمة يلي ما خلصت الست رسائل
+        // نركز فقط على المحادثات يلي بأول القائمة وعليها إشعار غير مقروء (ما منفتح حدا ما حكاكي، وما مننزل لتحت)
         var unreadCandidate: Pair<String, AccessibilityNodeInfo>? = null
-        var oldCandidate: Pair<String, AccessibilityNodeInfo>? = null
 
         for (i in 0 until listNode.childCount) {
             val row = listNode.getChild(i) ?: continue
@@ -501,6 +507,7 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
             val r = Rect().also { row.getBoundsInScreen(it) }
             if (r.top < minRowTop || r.bottom > maxRowBottom) continue
             if (r.width() < minRowWidth || r.height() !in 70..550) continue
+            if (!hasUnreadIndicator(row)) continue
 
             val rowTexts = collectAllTexts(row)
             if (rowTexts.size < 2 || rowTexts.none { "قبل " in it || "دقيقة" in it || "ساعة" in it || "ثانية" in it || "أمس" in it || "اليوم" in it }) continue
@@ -512,24 +519,19 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
             val title = InAppChatLogic.extractChatRowTitle(rowTexts) ?: continue
             if (InAppChatLogic.isIgnoredAccount(joined, cfg.ignoredNames) || InAppChatLogic.isIgnoredAccount(title, cfg.ignoredNames)) continue
             val chatKey = "inapp:$title"
+            checkedOldChats.remove(chatKey)
             if (!InAppChatLogic.canReplyInApp(cfg, history, chatKey, now)) continue
 
             val clickTarget = findClickableNode(row) ?: continue
-            if (hasUnreadIndicator(row)) {
-                checkedOldChats.remove(chatKey)
-                if (unreadCandidate == null) unreadCandidate = title to clickTarget
-            } else if ((history.countByKey[chatKey] ?: 0) == 0 && chatKey !in checkedOldChats) {
-                if (oldCandidate == null) oldCandidate = title to clickTarget
-            }
+            unreadCandidate = title to clickTarget
+            break
         }
 
-        val chosen = unreadCandidate ?: oldCandidate
-        if (chosen != null) {
-            val (title, clickTarget) = chosen
+        if (unreadCandidate != null) {
+            val (title, clickTarget) = unreadCandidate
             setBusy(true)
             try {
                 lastOpenedChatTitle = title
-                scrollDownAttempts = 0
                 requestAutoBack()
                 if (clickTarget.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
                     store.log("SoulChill: فتحنا محادثة ($title)")
@@ -540,19 +542,6 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
             } finally {
                 setBusy(false)
             }
-            return
-        }
-
-        // إذا كل المحادثات الظاهرة خلّصت مهمتها، ننزل لتحت أو نرجع لفوق
-        if (scrollDownAttempts < 1) {
-            if (listNode.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
-                scrollDownAttempts++
-                return
-            }
-        }
-        if (scrollDownAttempts > 0) {
-            listNode.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
-            scrollDownAttempts = 0
         }
     }
 

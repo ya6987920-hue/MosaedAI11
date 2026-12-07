@@ -237,7 +237,7 @@ fun AutoReplyScreen(onBack: () -> Unit) {
                     Spacer(Modifier.height(4.dp))
                     Text("مهمة الرسائل (سقف الردود لكل شخص)", style = MaterialTheme.typography.titleSmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(6 to "6 ردود", 10 to "10 ردود", 20 to "20 رد", 0 to "بلا حد").forEach { (limit, lbl) ->
+                        listOf(6 to "6 ردود", 10 to "10 ردود", 20 to "20 رد", 0 to "حتى انتهاء الشريط").forEach { (limit, lbl) ->
                             FilterChip(
                                 selected = cfg.maxRepliesPerChat == limit,
                                 onClick = { update { store.setMaxRepliesPerChat(limit) } },
