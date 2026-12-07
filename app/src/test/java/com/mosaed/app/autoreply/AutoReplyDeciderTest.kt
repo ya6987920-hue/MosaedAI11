@@ -128,6 +128,13 @@ class InAppChatLogicTest {
         assertFalse(InAppChatLogic.isFollowButtonText("إلغاء المتابعة"))
     }
 
+    @Test fun detectsGreetConfirmAndDone() {
+        assertTrue(InAppChatLogic.isGreetConfirmNowText("أرسل تحية الآن"))
+        assertTrue(InAppChatLogic.isGreetConfirmNowText("ارسل تحية الان"))
+        assertTrue(InAppChatLogic.isDoneButtonText("تم"))
+        assertFalse(InAppChatLogic.isDoneButtonText("تمت المتابعة"))
+    }
+
     @Test fun detectsGreetButtonWithoutTimer() {
         assertTrue(InAppChatLogic.isGreetButtonText("إرسال تحية"))
         assertTrue(InAppChatLogic.isGreetButtonText("ارسال تحيه"))

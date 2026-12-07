@@ -54,9 +54,9 @@ val DEFAULT_CUSTOM_REPLIES = listOf(
     "العمر كله يقلبي",
 )
 const val HOUR_MS = 60 * 60_000L
-const val GREET_COOLDOWN_MS = 3 * 60 * 60_000L
+const val GREET_COOLDOWN_MS = 20 * 60_000L
 const val DEFAULT_LABEL = ""
-const val DEFAULT_QUEST_LIMIT = 10
+const val DEFAULT_QUEST_LIMIT = 6
 
 val DEFAULT_IGNORED_NAMES = setOf("soulchill", "سوشيل", "سول شيل", "مكافآت", "rewards", "official", "system", "النظام", "الرسمي", "تنبيه", "تحيات جديدة")
 const val SOULCHILL_PKG = "com.live.soulchill"

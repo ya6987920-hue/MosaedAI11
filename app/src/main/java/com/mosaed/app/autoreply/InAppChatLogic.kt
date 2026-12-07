@@ -1,9 +1,9 @@
 package com.mosaed.app.autoreply
+
 data class ChatBubble(
     val text: String,
     val fromMe: Boolean,
 )
-
 
 /**
  * منطق تحليل رسائل الدردشة وقائمة المحادثات جوا التطبيق بدون اعتماد على Android (بينختبر بـ JUnit).
@@ -37,6 +37,16 @@ object InAppChatLogic {
         val t = raw.trim().replace("+", "").trim()
         val low = t.lowercase()
         return t == "متابعة" || low == "follow"
+    }
+
+    fun isGreetConfirmNowText(raw: String): Boolean {
+        val t = raw.trim()
+        return "أرسل تحية الآن" in t || "ارسل تحية الان" in t || "ارسل تحيه الان" in t || "أرسل تحيّة الآن" in t
+    }
+
+    fun isDoneButtonText(raw: String): Boolean {
+        val t = raw.trim()
+        return t == "تم" || t == "حسناً" || t == "حسنا" || t == "موافق" || t.equals("OK", ignoreCase = true)
     }
 
     fun isGreetButtonText(raw: String): Boolean {

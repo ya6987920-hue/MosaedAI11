@@ -169,7 +169,7 @@ fun AutoReplyScreen(onBack: () -> Unit) {
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("ضغط «إرسال تحية» كل 3 ساعات", style = MaterialTheme.typography.bodyMedium)
+                            Text("ضغط «إرسال تحية» كل ثلث ساعة (20 د)", style = MaterialTheme.typography.bodyMedium)
                             Text(
                                 "لما يكون زر إرسال تحية متاح أعلى الشاشة بيكبسه لحالو وبيرجع يكمل.",
                                 style = MaterialTheme.typography.bodySmall,
