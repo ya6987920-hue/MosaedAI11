@@ -128,6 +128,11 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
                 return
             }
 
+            // إذا رجع التطبيق على تبويب «الكوكب» أو «حفلة» أو غيره، نرجع تلقائياً لتبويب «رسائل»
+            if (ensureOnMessagesTab(root, store)) {
+                return
+            }
+
             // ثانياً: فتح المحادثات (الجديدة أولاً، ثم القديمة يلي ما خلّصت الـ 6 رسائل) مع النزول والصعود
             if (cfg.autoOpenUnread) {
                 tryOpenChatFromList(root, store, cfg)
@@ -306,6 +311,38 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         val remaining = verifyInput.text?.toString()?.trim().orEmpty()
         val hint = verifyInput.hintText?.toString()?.trim().orEmpty()
         return remaining.isEmpty() || remaining == hint || remaining != replyText.trim()
+    }
+
+    private suspend fun ensureOnMessagesTab(root: AccessibilityNodeInfo, store: AutoReplyStore): Boolean {
+        val screenH = resources.displayMetrics.heightPixels
+        var isMessagesScreen = false
+        var messagesTabBtn: AccessibilityNodeInfo? = null
+
+        walk(root) { node ->
+            if (!node.isVisibleToUser) return@walk
+            val r = Rect().also { node.getBoundsInScreen(it) }
+            val txt = node.text?.toString()?.trim().orEmpty()
+            // شاشة «رسائل» فيها كلمة «كسب الجوائز» أو «الكل»/«الأصدقاء» بأعلى الشاشة
+            if (r.top < (screenH * 0.25f).toInt() && ("كسب الجوائز" in txt || txt == "رسائل")) {
+                isMessagesScreen = true
+            }
+            // زر «رسائل» بشريط التنقل السفلي
+            if (r.top >= (screenH * 0.85f).toInt() && txt == "رسائل") {
+                messagesTabBtn = findClickableUpwards(node) ?: node
+            }
+        }
+        if (isMessagesScreen || messagesTabBtn == null) return false
+
+        setBusy(true)
+        return try {
+            if (messagesTabBtn!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                store.log("SoulChill: رجعنا تلقائياً لقائمة «رسائل» ✓")
+                delay(700)
+                true
+            } else false
+        } finally {
+            setBusy(false)
+        }
     }
 
     private suspend fun tryHandleGreetFlow(root: AccessibilityNodeInfo, store: AutoReplyStore): Boolean {
