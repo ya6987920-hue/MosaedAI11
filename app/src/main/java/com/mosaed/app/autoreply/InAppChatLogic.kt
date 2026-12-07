@@ -14,7 +14,7 @@ object InAppChatLogic {
     private val NOISE_WORDS = setOf(
         "send", "إرسال", "ارسال", "نشر", "today", "yesterday", "اليوم", "أمس", "امس",
         "online", "متصل", "اونلاين", "ماذا تعمل؟", "السلام عليكم", "قُل شيء...", "قل شيء...", "typing...", "يكتب...", "يكتب الآن", "say hi", "قل مرحبا",
-        "اكتب رسالة", "اكتب رسالتك", "type a message", "message", "رسالة",
+        "اكتب رسالة", "اكتب رسالتك", "type a message", "message", "رسالة", "ادخل", "الطقس جميل اليوم، هل نتحاور قليلاً؟", "مرحبا، هل يمكن أن نتحدث قليلاً؟",
     )
 
     fun pickCustomReply(customReplies: List<String>, fallbackText: String, replyIndex: Int): String {
@@ -57,6 +57,9 @@ object InAppChatLogic {
         val low = t.lowercase()
         return "إرسال تحية" in t || "ارسال تحيه" in t || "إرسال تحيّة" in t || "say hi" in low || low == "تحية"
     }
+
+    fun hasTenRoundsQuestBanner(allTexts: List<String>): Boolean =
+        allTexts.any { "إتمام 10 جولات" in it || "جولات من الرسائل" in it }
 
     fun isUiNoiseOrTimestamp(raw: String, label: String): Boolean {
         val text = raw.trim()

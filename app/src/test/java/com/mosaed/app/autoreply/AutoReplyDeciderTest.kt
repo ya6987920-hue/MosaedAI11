@@ -128,6 +128,12 @@ class InAppChatLogicTest {
         assertFalse(InAppChatLogic.isFollowButtonText("إلغاء المتابعة"))
     }
 
+    @Test fun detectsTenRoundsQuestBannerOnly() {
+        assertTrue(InAppChatLogic.hasTenRoundsQuestBanner(listOf("5+", "إتمام 10 جولات من الرسائل (المتبقي : 6 يوم)")))
+        assertFalse(InAppChatLogic.hasTenRoundsQuestBanner(listOf("10+", "الطرف الآخر دخل غرفتي وصعد على المايك لأكثر من 3 دقائق")))
+        assertFalse(InAppChatLogic.hasTenRoundsQuestBanner(listOf("فينك", "كيف كان يومك؟")))
+    }
+
     @Test fun detectsGreetConfirmAndDone() {
         assertTrue(InAppChatLogic.isGreetConfirmNowText("أرسل تحية الآن"))
         assertTrue(InAppChatLogic.isGreetConfirmNowText("ارسل تحية الان"))

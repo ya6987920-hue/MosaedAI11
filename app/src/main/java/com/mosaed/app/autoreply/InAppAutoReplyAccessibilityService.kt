@@ -179,6 +179,29 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
             return
         }
 
+        // لا ترد أبداً إذا ما في شريط «إتمام 10 جولات من الرسائل» (مع إعادة فحص مرة بعد 350ms لو النت بطيء)
+        var allChatTexts = collectAllTexts(activeRoot)
+        if (!InAppChatLogic.hasTenRoundsQuestBanner(allChatTexts)) {
+            delay(350)
+            val retryRoot = rootInActiveWindow
+            if (retryRoot != null && retryRoot.packageName?.toString() == SOULCHILL_PKG) {
+                activeRoot = retryRoot
+                allChatTexts = collectAllTexts(activeRoot)
+            }
+        }
+        if (!InAppChatLogic.hasTenRoundsQuestBanner(allChatTexts)) {
+            checkedOldChats.add(chatKey)
+            store.log("SoulChill ($chatTitle): ما في مهمة 10 جولات، تم التخطي")
+            if (shouldAutoBackNow()) {
+                delay(350)
+                if (rootInActiveWindow?.packageName?.toString() == SOULCHILL_PKG) {
+                    performGlobalAction(GLOBAL_ACTION_BACK)
+                }
+                clearAutoBack()
+            }
+            return
+        }
+
         // لا ترد إذا آخر رسالة بالمحادثة هي رسالتنا (ننتظر حتى يرد الشخص أولاً!)
         val bubbles = collectChatBubblesAbove(activeRoot, inputRect.top)
         val incoming = InAppChatLogic.findUnrepliedIncoming(bubbles, cfg.label, store.recentlySentTexts())
@@ -480,7 +503,7 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         }
 
         // إذا كل المحادثات الظاهرة خلّصت مهمتها، ننزل لتحت أو نرجع لفوق
-        if (scrollDownAttempts < 4) {
+        if (scrollDownAttempts < 1) {
             if (listNode.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
                 scrollDownAttempts++
                 return
