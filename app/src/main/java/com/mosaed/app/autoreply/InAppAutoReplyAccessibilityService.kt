@@ -176,10 +176,11 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
                 return
             }
 
-            delay(380)
+            delay(450)
             val afterSetRoot = rootInActiveWindow ?: freshRoot
             if (afterSetRoot.packageName?.toString() != SOULCHILL_PKG) return
-            val sendBtn = findSendButton(afterSetRoot, inputRect)
+            val currentInputRect = findChatInput(afterSetRoot)?.let { Rect().also { r -> it.getBoundsInScreen(r) } } ?: inputRect
+            val sendBtn = findSendButton(afterSetRoot, currentInputRect)
             if (sendBtn != null && sendBtn.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
                 store.recordSentText(replyText)
                 val info = NotificationInfo(
@@ -509,7 +510,9 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         walk(root) { node ->
             if (!node.isVisibleToUser || node.isEditable) return@walk
             val r = Rect().also { node.getBoundsInScreen(it) }
-            if (r.bottom < inputRect.top - 250 || r.top > inputRect.bottom + 250) return@walk
+            val screenH = resources.displayMetrics.heightPixels
+            if (r.top < (screenH * 0.30f).toInt()) return@walk
+            if (r.bottom < inputRect.top - 400 || r.top > inputRect.bottom + 400) return@walk
 
             val desc = node.contentDescription?.toString().orEmpty().lowercase()
             val txt = node.text?.toString().orEmpty().lowercase()
