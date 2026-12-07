@@ -63,7 +63,7 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         watchdogJob?.cancel()
         watchdogJob = scope.launch {
             while (isActive) {
-                delay(3000)
+                delay(2000)
                 val now = System.currentTimeMillis()
                 // إذا علقت أي خطوة أكتر من 12 ثانية (بسبب شبكة أو تحميل)، نفك التعليق فوراً ونكمل
                 if (isBusy && now - busySinceMs > 12_000L) {
@@ -220,7 +220,9 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         setBusy(true)
         try {
             val smart = if (cfg.aiMode) aiReply(incoming) else null
-            val currentCount = history.countByKey[chatKey] ?: 0
+            val storedCount = history.countByKey[chatKey] ?: 0
+            val myVisibleCount = bubbles.count { it.fromMe && !InAppChatLogic.isUiNoiseOrTimestamp(it.text, cfg.label) }
+            val currentCount = maxOf(storedCount, myVisibleCount)
             val baseBody = smart ?: InAppChatLogic.pickCustomReply(cfg.customReplies, cfg.text, currentCount)
             val replyText = AutoReplyDecider.composeReply(baseBody, cfg.label)
             val kind = if (smart != null) "رد ذكي" else "رسالة"
@@ -254,9 +256,11 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
                     isMessageCategory = true,
                     hasReplyAction = true,
                 )
-                val updated = AutoReplyDecider.record(store.history(), info, now)
+                val rawUpdated = AutoReplyDecider.record(store.history(), info, now)
+                val syncedCount = maxOf(rawUpdated.countByKey[chatKey] ?: 1, currentCount + 1)
+                val updated = rawUpdated.copy(countByKey = rawUpdated.countByKey + (chatKey to syncedCount))
                 store.saveHistory(updated)
-                val count = updated.countByKey[chatKey] ?: 1
+                val count = syncedCount
                 val progress = if (cfg.maxRepliesPerChat > 0) " ($count/${cfg.maxRepliesPerChat})" else " (#$count)"
                 store.log("SoulChill ($chatTitle): انبعت $kind$progress ✓")
 
@@ -437,7 +441,7 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         cfg: AutoReplyConfig,
     ) {
         val now = System.currentTimeMillis()
-        if (now - lastListScanAt < 1200L) return
+        if (now - lastListScanAt < 700L) return
         lastListScanAt = now
 
         val dm = resources.displayMetrics

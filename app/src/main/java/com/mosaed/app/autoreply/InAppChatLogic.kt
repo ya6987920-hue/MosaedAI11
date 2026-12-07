@@ -14,7 +14,7 @@ object InAppChatLogic {
     private val NOISE_WORDS = setOf(
         "send", "إرسال", "ارسال", "نشر", "today", "yesterday", "اليوم", "أمس", "امس",
         "online", "متصل", "اونلاين", "ماذا تعمل؟", "السلام عليكم", "قُل شيء...", "قل شيء...", "typing...", "يكتب...", "يكتب الآن", "say hi", "قل مرحبا",
-        "اكتب رسالة", "اكتب رسالتك", "type a message", "message", "رسالة", "ادخل", "الطقس جميل اليوم، هل نتحاور قليلاً؟", "مرحبا، هل يمكن أن نتحدث قليلاً؟",
+        "اكتب رسالة", "اكتب رسالتك", "type a message", "message", "رسالة", "ادخل", "الطقس جميل اليوم، هل نتحاور قليلاً؟", "مرحبا، هل يمكن أن نتحدث قليلاً؟", "مرحبا، أشعر أنك شخص مميز جدًا!",
     )
 
     fun pickCustomReply(customReplies: List<String>, fallbackText: String, replyIndex: Int): String {
@@ -59,14 +59,17 @@ object InAppChatLogic {
     }
 
     fun hasTenRoundsQuestBanner(allTexts: List<String>): Boolean =
-        allTexts.any { "إتمام 10 جولات" in it || "جولات من الرسائل" in it }
+        allTexts.any {
+            "إتمام 10 جولات" in it || "جولات من الرسائل" in it ||
+                "الرد على الرسالة الأولى" in it || "في غضون ثلاثة دقائق" in it
+        }
 
     fun isUiNoiseOrTimestamp(raw: String, label: String): Boolean {
         val text = raw.trim()
         if (text.length < 2) return true
         if (TIME_ONLY.matches(text)) return true
         if (text.lowercase() in NOISE_WORDS) return true
-        if ("إتمام 10 جولات" in text || "المتبقي :" in text || "قم بمتابعته" in text || Regex("""^\d+\+$""").matches(text) || text.startsWith("قبل ")) return true
+        if ("إتمام 10 جولات" in text || "المتبقي :" in text || "قم بمتابعته" in text || "تحية من روح اليوم" in text || "ما هو اللون المفضل" in text || Regex("""^\d+\+$""").matches(text) || text.startsWith("قبل ")) return true
         if (label.isNotBlank() && text.contains(label.trim())) return true
         return false
     }

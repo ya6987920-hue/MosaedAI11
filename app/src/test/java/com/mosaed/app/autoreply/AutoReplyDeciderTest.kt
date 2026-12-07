@@ -130,6 +130,7 @@ class InAppChatLogicTest {
 
     @Test fun detectsTenRoundsQuestBannerOnly() {
         assertTrue(InAppChatLogic.hasTenRoundsQuestBanner(listOf("5+", "إتمام 10 جولات من الرسائل (المتبقي : 6 يوم)")))
+        assertTrue(InAppChatLogic.hasTenRoundsQuestBanner(listOf("2+", "الرد على الرسالة الأولى في غضون ثلاثة دقائق")))
         assertFalse(InAppChatLogic.hasTenRoundsQuestBanner(listOf("10+", "الطرف الآخر دخل غرفتي وصعد على المايك لأكثر من 3 دقائق")))
         assertFalse(InAppChatLogic.hasTenRoundsQuestBanner(listOf("فينك", "كيف كان يومك؟")))
     }
