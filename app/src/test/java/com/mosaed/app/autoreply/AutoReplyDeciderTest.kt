@@ -108,7 +108,8 @@ class InAppChatLogicTest {
 
     @Test fun ignoresTimestampsOwnRepliesAndNoise() {
         val sent = setOf("أهلين 👋 كيفك؟")
-        assertNull(InAppChatLogic.pickLatestIncoming(listOf("مرحبا", "10:42 PM"), DEFAULT_LABEL, sent))
+        assertNull(InAppChatLogic.pickLatestIncoming(listOf("10:42 PM"), DEFAULT_LABEL, sent))
+        assertEquals("مرحبا", InAppChatLogic.pickLatestIncoming(listOf("مرحبا", "10:42 PM"), DEFAULT_LABEL, sent))
         assertNull(InAppChatLogic.pickLatestIncoming(listOf("مرحبا", "أهلين 👋 كيفك؟"), DEFAULT_LABEL, sent))
         assertNull(InAppChatLogic.pickLatestIncoming(listOf("إرسال"), DEFAULT_LABEL, sent))
     }

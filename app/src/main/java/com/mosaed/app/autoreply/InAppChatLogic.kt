@@ -42,15 +42,14 @@ object InAppChatLogic {
         return "إرسال تحية" in t || "ارسال تحيه" in t || "إرسال تحيّة" in t || "say hi" in low || low == "تحية"
     }
 
-    fun isIgnorableMessage(raw: String, label: String, recentlySent: Set<String>): Boolean {
+    fun isUiNoiseOrTimestamp(raw: String, label: String): Boolean {
         val text = raw.trim()
         if (text.length < 2) return true
         if (TIME_ONLY.matches(text)) return true
         if (text.lowercase() in NOISE_WORDS) return true
         if ("إتمام 10 جولات" in text || "المتبقي :" in text || "قم بمتابعته" in text || Regex("""^\d+\+$""").matches(text) || text.startsWith("قبل ")) return true
         if (label.isNotBlank() && text.contains(label.trim())) return true
-        val normalized = normalize(text)
-        return recentlySent.any { normalize(it) == normalized }
+        return false
     }
 
     fun pickLatestIncoming(
@@ -58,9 +57,13 @@ object InAppChatLogic {
         label: String,
         recentlySent: Set<String>,
     ): String? {
-        return visibleLines
+        val lastMeaningful = visibleLines
             .map { it.trim() }
-            .lastOrNull { !isIgnorableMessage(it, label, recentlySent) }
+            .lastOrNull { !isUiNoiseOrTimestamp(it, label) }
+            ?: return null
+        val normalized = normalize(lastMeaningful)
+        if (recentlySent.any { normalize(it) == normalized }) return null
+        return lastMeaningful
     }
 
     fun isUnreadBadgeText(raw: String): Boolean {
