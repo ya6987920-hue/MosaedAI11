@@ -498,15 +498,25 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
             }
         }
 
-        // خطوة 2: كبس «إرسال تحية» بشاشة SoulMate
-        if (greetBtn != null && (now - store.lastGreetMs() >= GREET_COOLDOWN_MS || greetStage == 1)) {
+        // إذا كبسنا «إرسال تحية» (greetStage == 2) وما فتحت نافذة «أرسل الآن» (مثلاً خلص الحد اليومي: حاول غداً) -> نرجع فوراً للمحادثات
+        if (isOnSoulMateScreen && greetStage >= 2 && confirmNowBtn == null && doneBtn == null) {
+            store.setLastGreetMs(now + 2 * 60 * 60_000L) // نستنى ساعتين لو خلص الحد اليومي
+            greetStage = 0
+            store.log("SoulChill: انتهى حد التحية اليوم، رجعنا للمحادثات ✓")
+            performGlobalAction(GLOBAL_ACTION_BACK)
+            delay(550)
+            return true
+        }
+
+        // خطوة 2: كبس «إرسال تحية» بشاشة SoulMate (فقط إذا ما سبق كبسناها بهالجولة)
+        if (greetBtn != null && greetStage < 2 && (now - store.lastGreetMs() >= GREET_COOLDOWN_MS || greetStage == 1)) {
             setBusy(true)
             return try {
                 if (greetBtn!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
                     greetStage = 2
                     greetStageSinceMs = now
                     store.log("SoulChill: ضغطنا «إرسال تحية»...")
-                    delay(1000)
+                    delay(1100)
                 }
                 true
             } finally {
@@ -514,7 +524,7 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
             }
         }
 
-        // إذا شاشة SoulMate واقفة عند العداد (مثل 19:47) -> سجل الوقت وارجع لقائمة «رسائل» فوراً
+        // إذا شاشة SoulMate واقفة عند العداد (مثل 19:47) أو بدون حاجة للتحية -> سجل الوقت وارجع لقائمة «رسائل» فوراً
         if (isOnSoulMateScreen) {
             store.setLastGreetMs(now)
             greetStage = 0
