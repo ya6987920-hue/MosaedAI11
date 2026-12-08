@@ -135,6 +135,13 @@ class InAppChatLogicTest {
         assertFalse(InAppChatLogic.hasTenRoundsQuestBanner(listOf("فينك", "كيف كان يومك؟")))
     }
 
+    @Test fun rejectsIncomingCalls() {
+        assertTrue(InAppChatLogic.isIncomingCallScreen(listOf("أحمد", "يتصل بك...")))
+        assertTrue(InAppChatLogic.isRejectCallButton("رفض", "", ""))
+        assertTrue(InAppChatLogic.isRejectCallButton("", "Decline", "btn_reject_call"))
+        assertFalse(InAppChatLogic.isRejectCallButton("قبول", "", "btn_accept"))
+    }
+
     @Test fun detectsGreetConfirmAndDone() {
         assertTrue(InAppChatLogic.isGreetConfirmNowText("أرسل تحية الآن"))
         assertTrue(InAppChatLogic.isGreetConfirmNowText("ارسل تحية الان"))
