@@ -33,22 +33,6 @@ object InAppChatLogic {
         return ignoredNames.any { it.isNotBlank() && it.trim().lowercase() in low }
     }
 
-    fun isIncomingCallScreen(allTexts: List<String>): Boolean {
-        val joined = allTexts.joinToString(" ").lowercase()
-        return "يتصل بك" in joined || "مكالمة واردة" in joined || "incoming call" in joined ||
-            ("مكالمة صوتية" in joined && ("رفض" in joined || "قبول" in joined || "رد" in joined)) ||
-            ("مكالمة فيديو" in joined && ("رفض" in joined || "قبول" in joined || "رد" in joined))
-    }
-
-    fun isRejectCallButton(text: String, desc: String, viewId: String): Boolean {
-        val t = text.trim().lowercase()
-        val d = desc.trim().lowercase()
-        val id = viewId.trim().lowercase()
-        return t in setOf("رفض", "إنهاء", "انهاء", "إغلاق", "decline", "reject", "hang up", "end") ||
-            "reject" in id || "decline" in id || "refuse" in id || "hangup" in id || "end_call" in id ||
-            "رفض" in d || "decline" in d || "reject" in d
-    }
-
     fun isFollowButtonText(raw: String): Boolean {
         val t = raw.trim().replace("+", "").trim()
         val low = t.lowercase()
