@@ -432,28 +432,54 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
 
     private suspend fun ensureOnMessagesTab(root: AccessibilityNodeInfo, store: AutoReplyStore): Boolean {
         if (isOnMessagesListScreen(root)) return false
-        val screenH = resources.displayMetrics.heightPixels
-        var tabTextNode: AccessibilityNodeInfo? = null
+        val dm = resources.displayMetrics
+        val screenW = dm.widthPixels
+        val screenH = dm.heightPixels
+        var msgTabRect: Rect? = null
+        var msgClickable: AccessibilityNodeInfo? = null
+        var anyBottomTabRect: Rect? = null
+        var isPlanetOrOtherMainTab = false
+
         walk(root) { node ->
-            if (tabTextNode != null || !node.isVisibleToUser) return@walk
+            if (!node.isVisibleToUser) return@walk
             val r = Rect().also { node.getBoundsInScreen(it) }
             val txt = node.text?.toString()?.trim().orEmpty()
             val desc = node.contentDescription?.toString()?.trim().orEmpty()
-            if (r.top >= (screenH * 0.78f).toInt() && (txt == "رسائل" || desc == "رسائل")) {
-                tabTextNode = node
+            if ("رفيق الروح" in txt || "مكالمة صوتية" in txt || "غرف الدردشة" in txt || "مركز المهام" in txt) {
+                isPlanetOrOtherMainTab = true
+            }
+            if (r.top >= (screenH * 0.76f).toInt()) {
+                if (txt in setOf("رسائل", "الكوكب", "حفلة", "المنشورات", "أنت")) {
+                    anyBottomTabRect = r
+                }
+                if (msgTabRect == null && (txt == "رسائل" || desc == "رسائل")) {
+                    msgTabRect = r
+                    msgClickable = findClickableUpwards(node)
+                }
             }
         }
-        val node = tabTextNode ?: return false
-        val rect = Rect().also { node.getBoundsInScreen(it) }
-        val clickable = findClickableUpwards(node)
+
+        val targetX: Float
+        val targetY: Float
+        if (msgTabRect != null) {
+            targetX = msgTabRect!!.centerX().toFloat()
+            targetY = (msgTabRect!!.top - 15).coerceAtLeast(10).toFloat()
+        } else if (anyBottomTabRect != null || isPlanetOrOtherMainTab) {
+            // في شاشة SoulChill العربية: تبويب «رسائل» دايماً التاني من اليسار (30% من العرض)
+            targetX = screenW * 0.30f
+            targetY = anyBottomTabRect?.let { (it.top - 15).toFloat() } ?: (screenH * 0.90f)
+        } else {
+            return false
+        }
+
         setBusy(true)
         return try {
-            val clicked = clickable?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
-            if (!clicked) {
-                tapScreenPoint(rect.centerX().toFloat(), (rect.top - 18).coerceAtLeast(10).toFloat())
-            }
-            store.log("SoulChill: رجعنا تلقائياً لقائمة «رسائل» ✓")
-            delay(800)
+            // نلمس الشاشة لمس حقيقي دائماً + نجرب ACTION_CLICK لحتى نضمن الانتقال 100%
+            tapScreenPoint(targetX, targetY)
+            delay(150)
+            msgClickable?.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            store.log("SoulChill: ضغطنا تبويب «رسائل» ✓")
+            delay(900)
             true
         } finally {
             setBusy(false)
