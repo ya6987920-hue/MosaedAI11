@@ -1,6 +1,8 @@
 package com.mosaed.app.autoreply
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.graphics.Path
 import android.graphics.Rect
 import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
@@ -151,8 +153,8 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
                 if (cfg.autoOpenUnread) {
                     tryOpenChatFromList(root, store, cfg)
                 }
-            } else {
-                // حماية شاملة لأي شاشة غير معروفة بالليل: بعد محاولتين ارجع لورا لحد ما توصل للمحادثات
+            } else if (!hasBottomNavBar(root)) {
+                // حماية شاملة لأي شاشة فرعية: بعد محاولتين ارجع لورا (بس لا ترجع لو الشريط السفلي ظاهر)
                 unknownScreenHits++
                 if (unknownScreenHits >= 2) {
                     unknownScreenHits = 0
@@ -379,7 +381,7 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
             if (r.top < (screenH * 0.25f).toInt() && ("كسب الجوائز" in txt || txt == "رسائل")) {
                 hasTopMessages = true
             }
-            if (r.top >= (screenH * 0.85f).toInt() && txt == "رسائل") {
+            if (r.top >= (screenH * 0.78f).toInt() && txt == "رسائل") {
                 hasBottomMessagesTab = true
             }
         }
@@ -407,26 +409,52 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         return remaining.isEmpty() || remaining == hint || remaining != replyText.trim()
     }
 
+    private fun hasBottomNavBar(root: AccessibilityNodeInfo): Boolean {
+        val screenH = resources.displayMetrics.heightPixels
+        var found = false
+        walk(root) { node ->
+            if (found || !node.isVisibleToUser) return@walk
+            val r = Rect().also { node.getBoundsInScreen(it) }
+            val txt = node.text?.toString()?.trim().orEmpty()
+            if (r.top >= (screenH * 0.78f).toInt() && txt in setOf("رسائل", "الكوكب", "حفلة", "المنشورات")) {
+                found = true
+            }
+        }
+        return found
+    }
+
+    private fun tapScreenPoint(x: Float, y: Float): Boolean {
+        val path = Path().apply { moveTo(x, y) }
+        val stroke = GestureDescription.StrokeDescription(path, 0L, 60L)
+        val gesture = GestureDescription.Builder().addStroke(stroke).build()
+        return dispatchGesture(gesture, null, null)
+    }
+
     private suspend fun ensureOnMessagesTab(root: AccessibilityNodeInfo, store: AutoReplyStore): Boolean {
         if (isOnMessagesListScreen(root)) return false
         val screenH = resources.displayMetrics.heightPixels
-        var messagesTabBtn: AccessibilityNodeInfo? = null
+        var tabTextNode: AccessibilityNodeInfo? = null
         walk(root) { node ->
-            if (messagesTabBtn != null || !node.isVisibleToUser) return@walk
+            if (tabTextNode != null || !node.isVisibleToUser) return@walk
             val r = Rect().also { node.getBoundsInScreen(it) }
             val txt = node.text?.toString()?.trim().orEmpty()
-            if (r.top >= (screenH * 0.85f).toInt() && txt == "رسائل") {
-                messagesTabBtn = findClickableUpwards(node) ?: node
+            val desc = node.contentDescription?.toString()?.trim().orEmpty()
+            if (r.top >= (screenH * 0.78f).toInt() && (txt == "رسائل" || desc == "رسائل")) {
+                tabTextNode = node
             }
         }
-        val btn = messagesTabBtn ?: return false
+        val node = tabTextNode ?: return false
+        val rect = Rect().also { node.getBoundsInScreen(it) }
+        val clickable = findClickableUpwards(node)
         setBusy(true)
         return try {
-            if (btn.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                store.log("SoulChill: رجعنا تلقائياً لقائمة «رسائل» ✓")
-                delay(700)
-                true
-            } else false
+            val clicked = clickable?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+            if (!clicked) {
+                tapScreenPoint(rect.centerX().toFloat(), (rect.top - 18).coerceAtLeast(10).toFloat())
+            }
+            store.log("SoulChill: رجعنا تلقائياً لقائمة «رسائل» ✓")
+            delay(800)
+            true
         } finally {
             setBusy(false)
         }
