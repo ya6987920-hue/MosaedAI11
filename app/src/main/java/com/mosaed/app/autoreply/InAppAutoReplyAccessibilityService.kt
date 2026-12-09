@@ -89,7 +89,12 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
                         lastTypedReply = null
                         AutoReplyStore(this@InAppAutoReplyAccessibilityService)
                             .log("SoulChill: تعلقت المحادثة أكتر من 15 ث، عم نرجع لقائمة «رسائل»")
-                        exitChatToList()
+                        setBusy(true)
+                        try {
+                            exitChatToList()
+                        } finally {
+                            setBusy(false)
+                        }
                     } else {
                         chatEnteredSinceMs = 0L
                         clearAutoBack()
