@@ -185,7 +185,11 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         }
 
         // نحن داخل شاشة المحادثة
-        if (shouldAutoBackNow() && chatEnteredSinceMs == 0L) {
+        val draftPreview = inputNode.text?.toString()?.trim().orEmpty()
+        val hintPreview = inputNode.hintText?.toString()?.trim().orEmpty()
+        val userTypingManually = draftPreview.isNotEmpty() && draftPreview != hintPreview &&
+            (lastTypedReply == null || draftPreview != lastTypedReply!!.trim())
+        if (!userTypingManually && chatEnteredSinceMs == 0L) {
             chatEnteredSinceMs = System.currentTimeMillis()
         }
         val currentDraft = inputNode.text?.toString()?.trim().orEmpty()
@@ -202,18 +206,24 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
                 val retriedOk = clickSendAndVerify(currentDraft, stuckRect)
                 if (retriedOk) {
                     lastTypedReply = null
-                    chatEnteredSinceMs = 0L
                     store.log("SoulChill: تم إرسال الرد المعلّق بنجاح ✓")
-                    if (shouldAutoBackNow()) exitChatToList()
+                    if (shouldAutoBackNow()) {
+                        exitChatToList()
+                    } else {
+                        chatEnteredSinceMs = 0L
+                    }
                 } else {
                     val emptyArgs = Bundle().apply {
                         putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
                     }
                     findChatInput(rootInActiveWindow ?: root)?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, emptyArgs)
                     lastTypedReply = null
-                    chatEnteredSinceMs = 0L
                     store.log("SoulChill: مسحنا الرد المعلّق ورجعنا لقائمة «رسائل»")
-                    if (shouldAutoBackNow()) exitChatToList()
+                    if (shouldAutoBackNow()) {
+                        exitChatToList()
+                    } else {
+                        chatEnteredSinceMs = 0L
+                    }
                 }
             } finally {
                 delay(400)
@@ -313,7 +323,6 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
 
             if (sentOk) {
                 lastTypedReply = null
-                chatEnteredSinceMs = 0L
                 store.recordSentText(replyText)
                 val info = NotificationInfo(
                     pkg = SOULCHILL_PKG,
@@ -341,6 +350,8 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
 
                 if (shouldAutoBackNow()) {
                     exitChatToList()
+                } else {
+                    chatEnteredSinceMs = 0L
                 }
             } else {
                 store.log("SoulChill ($chatTitle): ما تأكد إرسال «نشر»، رح نمسح ونرجع للمحادثات")
@@ -352,8 +363,11 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
                     findChatInput(curRoot)?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, clearArgs)
                 }
                 lastTypedReply = null
-                chatEnteredSinceMs = 0L
-                if (shouldAutoBackNow()) exitChatToList()
+                if (shouldAutoBackNow()) {
+                    exitChatToList()
+                } else {
+                    chatEnteredSinceMs = 0L
+                }
             }
         } finally {
             delay(500)
@@ -378,13 +392,30 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
             performGlobalAction(GLOBAL_ACTION_BACK)
             delay(if (attempt == 0) 650L else 550L)
         }
-        // إذا زر الرجوع النظامي ما طلعنا من المحادثة، نلمس سهم الرجوع بأعلى الشاشة
+        // إذا زر الرجوع النظامي ما طلعنا من المحادثة، ندور على زر سهم الرجوع الحقيقي بأعلى اليمين ونكبس عليه
         val stillInChat = rootInActiveWindow
         if (stillInChat != null && stillInChat.packageName?.toString() == SOULCHILL_PKG && findChatInput(stillInChat) != null) {
             val dm = resources.displayMetrics
-            val tapX = dm.widthPixels * 0.93f
-            val tapY = dm.heightPixels * 0.065f
-            tapScreenPoint(tapX, tapY)
+            val screenW = dm.widthPixels
+            val screenH = dm.heightPixels
+            var backNode: AccessibilityNodeInfo? = null
+            var backRect: Rect? = null
+            walk(stillInChat) { node ->
+                if (!node.isVisibleToUser || !node.isClickable) return@walk
+                val r = Rect().also { node.getBoundsInScreen(it) }
+                if (r.top in 1..(screenH * 0.14f).toInt() && r.left >= (screenW * 0.80f).toInt() && r.width() in 30..(screenW * 0.22f).toInt()) {
+                    if (backRect == null || r.right > backRect!!.right) {
+                        backNode = node
+                        backRect = r
+                    }
+                }
+            }
+            val clicked = backNode?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+            if (!clicked) {
+                val tapX = backRect?.centerX()?.toFloat() ?: (screenW * 0.935f)
+                val tapY = backRect?.centerY()?.toFloat() ?: (screenH * 0.068f)
+                tapScreenPoint(tapX, tapY)
+            }
             delay(650)
         }
         val afterTap = rootInActiveWindow
@@ -742,8 +773,10 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
                 if (finalRoot != null && findChatInput(finalRoot) != null) {
                     chatEnteredSinceMs = System.currentTimeMillis()
                     store.log("SoulChill: فتحنا محادثة ($title)")
-                } else {
+                } else if (finalRoot != null && isOnMessagesListScreen(finalRoot)) {
                     clearAutoBack()
+                } else {
+                    chatEnteredSinceMs = System.currentTimeMillis()
                 }
             } finally {
                 setBusy(false)
