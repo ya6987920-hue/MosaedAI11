@@ -291,7 +291,7 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         }
 
         // لا ترد إذا آخر رسالة بالمحادثة هي رسالتنا (ننتظر حتى يرد الشخص أولاً!)
-        val bubbles = collectChatBubblesAbove(activeRoot, inputRect.top)
+        val bubbles = collectChatBubblesAbove(chatRecycler ?: activeRoot, inputRect.top)
         val incoming = InAppChatLogic.findUnrepliedIncoming(bubbles, cfg.label, store.recentlySentTexts())
         if (incoming == null) {
             checkedOldChats.add(chatKey)
@@ -364,11 +364,7 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
                 }
 
                 if (shouldAutoBackNow()) {
-                    delay(650)
-                    if (rootInActiveWindow?.packageName?.toString() == SOULCHILL_PKG) {
-                        performGlobalAction(GLOBAL_ACTION_BACK)
-                    }
-                    clearAutoBack()
+                    exitChatToList()
                 }
             } else {
                 store.log("SoulChill ($chatTitle): ما تأكد إرسال «نشر»، رح نمسح ونرجع للمحادثات")
@@ -398,6 +394,24 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
     private fun setBusy(v: Boolean) {
         isBusy = v
         if (v) busySinceMs = System.currentTimeMillis()
+    }
+
+    private suspend fun exitChatToList() {
+        delay(650)
+        repeat(2) { attempt ->
+            val cur = rootInActiveWindow
+            if (cur == null || cur.packageName?.toString() != SOULCHILL_PKG) {
+                clearAutoBack()
+                return
+            }
+            if (findChatInput(cur) == null) {
+                clearAutoBack()
+                return
+            }
+            performGlobalAction(GLOBAL_ACTION_BACK)
+            delay(if (attempt == 0) 650L else 450L)
+        }
+        clearAutoBack()
     }
 
     private suspend fun clickSendAndVerify(replyText: String, fallbackRect: Rect): Boolean {
@@ -1019,7 +1033,7 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
     companion object {
         @Volatile private var autoBackUntilMs = 0L
 
-        fun requestAutoBack(windowMs: Long = 10_000L) {
+        fun requestAutoBack(windowMs: Long = 25_000L) {
             autoBackUntilMs = System.currentTimeMillis() + windowMs
         }
 
