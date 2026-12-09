@@ -25,8 +25,8 @@ android {
         applicationId = "com.mosaed.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 38
-        versionName = "0.9.29"
+        versionCode = 39
+        versionName = "0.9.30"
         buildConfigField("String", "BACKEND_URL", "\"${localProps.getProperty("BACKEND_URL", "")}\"")
         buildConfigField("String", "APP_TOKEN", "\"${localProps.getProperty("APP_TOKEN", "")}\"")
     }

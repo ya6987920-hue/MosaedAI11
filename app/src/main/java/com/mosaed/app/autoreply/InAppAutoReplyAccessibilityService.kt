@@ -50,6 +50,7 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
     private val followedInSession = mutableSetOf<String>()
     private val checkedOldChats = mutableSetOf<String>()
     private val skipUntilByKey = mutableMapOf<String, Long>()
+    private var followPausedUntilMs = 0L
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -252,6 +253,9 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
 
         // لا ترد أبداً إذا ما في شريط «إتمام 10 جولات من الرسائل» (مع إعادة فحص مرة بعد 350ms لو النت بطيء)
         var allChatTexts = collectAllTexts(activeRoot)
+        if (allChatTexts.any { "الحد المتاح من المتابعات" in it }) {
+            followPausedUntilMs = now + 2 * 60 * 60_000L
+        }
         if (!InAppChatLogic.hasTenRoundsQuestBanner(allChatTexts)) {
             delay(350)
             val retryRoot = rootInActiveWindow
@@ -395,8 +399,7 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         if (afterSetRoot.packageName?.toString() != SOULCHILL_PKG) return false
         val currentInput = findChatInput(afterSetRoot)
         val currentInputRect = currentInput?.let { Rect().also { r -> it.getBoundsInScreen(r) } } ?: fallbackRect
-        val sendBtn = findSendButton(afterSetRoot, currentInputRect) ?: return false
-        val btnRect = Rect().also { sendBtn.getBoundsInScreen(it) }
+        val (sendBtn, btnRect) = findSendButtonWithRect(afterSetRoot, currentInputRect) ?: return false
 
         val clicked = sendBtn.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         if (!clicked && !btnRect.isEmpty) {
@@ -964,12 +967,13 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         return best?.second
     }
 
-    private fun findSendButton(root: AccessibilityNodeInfo, inputRect: Rect): AccessibilityNodeInfo? {
-        val near = mutableListOf<Pair<Int, AccessibilityNodeInfo>>()
+    private fun findSendButtonWithRect(root: AccessibilityNodeInfo, inputRect: Rect): Pair<AccessibilityNodeInfo, Rect>? {
+        val screenW = resources.displayMetrics.widthPixels
+        val screenH = resources.displayMetrics.heightPixels
+        val near = mutableListOf<Triple<Int, AccessibilityNodeInfo, Rect>>()
         walk(root) { node ->
             if (!node.isVisibleToUser || node.isEditable) return@walk
             val r = Rect().also { node.getBoundsInScreen(it) }
-            val screenH = resources.displayMetrics.heightPixels
             if (r.top < (screenH * 0.30f).toInt()) return@walk
             if (r.bottom < inputRect.top - 400 || r.top > inputRect.bottom + 400) return@walk
 
@@ -983,14 +987,19 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
             }
             if (score > 0) {
                 val target = findClickableUpwards(node) ?: node
-                near.add(score to target)
+                val targetRect = Rect().also { target.getBoundsInScreen(it) }
+                // إذا الأب أوسع من اللازم (شريط الكتابة كلو)، نلمس إحداثيات زر «نشر» نفسو!
+                val tapRect = if (!r.isEmpty && (targetRect.isEmpty || targetRect.width() > (screenW * 0.35f).toInt())) r else targetRect
+                near.add(Triple(score, target, tapRect))
             }
         }
-        return near.maxByOrNull { it.first }?.second
+        val best = near.maxByOrNull { it.first } ?: return null
+        return best.second to best.third
     }
 
     private suspend fun tryClickFollowInHeader(root: AccessibilityNodeInfo, inputTop: Int, chatKey: String, store: AutoReplyStore) {
         if (chatKey in followedInSession) return
+        if (System.currentTimeMillis() < followPausedUntilMs) return
         val maxHeaderBottom = (resources.displayMetrics.heightPixels * 0.24f).toInt().coerceAtMost(inputTop - 80)
         var followTarget: AccessibilityNodeInfo? = null
         walk(root) { node ->
