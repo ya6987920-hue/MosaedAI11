@@ -42,6 +42,11 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
     private var greetStage = 0 // 0=idle, 1=opened SoulMate, 2=clicked إرسال تحية, 3=clicked أرسل تحية الآن (waiting تم)
     private var greetStageSinceMs = 0L
     private var lastPrizeClickMs = 0L
+    private var lastTypedReply: String? = null
+    private var lastTypedAtMs = 0L
+    private var chatEnteredSinceMs = 0L
+    private var lastDownSweepMs = 0L
+    private var downSweepStep = 0 // 0=at top, 1..3=sweeping down, 4=returning to top
     private val followedInSession = mutableSetOf<String>()
     private val checkedOldChats = mutableSetOf<String>()
 
@@ -75,6 +80,19 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
                     greetStage = 0
                     if (rootInActiveWindow?.packageName?.toString() == SOULCHILL_PKG) {
                         performGlobalAction(GLOBAL_ACTION_BACK)
+                    }
+                }
+                if (chatEnteredSinceMs > 0L && now - chatEnteredSinceMs > 15_000L && !isBusy) {
+                    val curRoot = rootInActiveWindow
+                    if (curRoot?.packageName?.toString() == SOULCHILL_PKG && findChatInput(curRoot) != null) {
+                        chatEnteredSinceMs = 0L
+                        lastTypedReply = null
+                        clearAutoBack()
+                        AutoReplyStore(this@InAppAutoReplyAccessibilityService)
+                            .log("SoulChill: تعلقت المحادثة أكتر من 15 ث، رجعنا لقائمة «رسائل»")
+                        performGlobalAction(GLOBAL_ACTION_BACK)
+                    } else {
+                        chatEnteredSinceMs = 0L
                     }
                 }
                 val root = rootInActiveWindow ?: continue
@@ -121,6 +139,7 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
 
         val inputNode = findChatInput(root)
         if (inputNode == null) {
+            chatEnteredSinceMs = 0L
             if (shouldAutoBackNow() && looksLikeRoomScreen(root)) {
                 delay(300)
                 if (rootInActiveWindow?.packageName?.toString() == SOULCHILL_PKG) {
@@ -160,9 +179,54 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         }
 
         // نحن داخل شاشة المحادثة
+        if (shouldAutoBackNow() && chatEnteredSinceMs == 0L) {
+            chatEnteredSinceMs = System.currentTimeMillis()
+        }
         val currentDraft = inputNode.text?.toString()?.trim().orEmpty()
         val hint = inputNode.hintText?.toString()?.trim().orEmpty()
-        if (currentDraft.isNotEmpty() && currentDraft != hint) return
+        if (currentDraft.isNotEmpty() && currentDraft != hint) {
+            val isStuckBotDraft = lastTypedReply != null &&
+                currentDraft == lastTypedReply!!.trim() &&
+                (System.currentTimeMillis() - lastTypedAtMs) < 35_000L
+            if (!isStuckBotDraft) return
+
+            setBusy(true)
+            try {
+                val stuckRect = Rect().also { inputNode.getBoundsInScreen(it) }
+                val retriedOk = clickSendAndVerify(currentDraft, stuckRect)
+                if (retriedOk) {
+                    lastTypedReply = null
+                    chatEnteredSinceMs = 0L
+                    store.log("SoulChill: تم إرسال الرد المعلّق بنجاح ✓")
+                    if (shouldAutoBackNow()) {
+                        delay(600)
+                        if (rootInActiveWindow?.packageName?.toString() == SOULCHILL_PKG) {
+                            performGlobalAction(GLOBAL_ACTION_BACK)
+                        }
+                        clearAutoBack()
+                    }
+                } else {
+                    val emptyArgs = Bundle().apply {
+                        putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
+                    }
+                    findChatInput(rootInActiveWindow ?: root)?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, emptyArgs)
+                    lastTypedReply = null
+                    chatEnteredSinceMs = 0L
+                    store.log("SoulChill: مسحنا الرد المعلّق ورجعنا لقائمة «رسائل»")
+                    if (shouldAutoBackNow()) {
+                        delay(350)
+                        if (rootInActiveWindow?.packageName?.toString() == SOULCHILL_PKG) {
+                            performGlobalAction(GLOBAL_ACTION_BACK)
+                        }
+                        clearAutoBack()
+                    }
+                }
+            } finally {
+                delay(400)
+                setBusy(false)
+            }
+            return
+        }
 
         var activeRoot = root
         val chatRecycler = findChatMessagesList(activeRoot)
@@ -261,15 +325,19 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
                 store.log("SoulChill ($chatTitle): ما قدرنا نكتب بحقل الدردشة")
                 return
             }
+            lastTypedReply = replyText
+            lastTypedAtMs = System.currentTimeMillis()
 
             delay(450)
             var sentOk = clickSendAndVerify(replyText, inputRect)
             if (!sentOk) {
-                delay(400)
+                delay(450)
                 sentOk = clickSendAndVerify(replyText, inputRect)
             }
 
             if (sentOk) {
+                lastTypedReply = null
+                chatEnteredSinceMs = 0L
                 store.recordSentText(replyText)
                 val info = NotificationInfo(
                     pkg = SOULCHILL_PKG,
@@ -303,7 +371,23 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
                     clearAutoBack()
                 }
             } else {
-                store.log("SoulChill ($chatTitle): انكتب الرد بس ما تأكد إرسال «نشر»")
+                store.log("SoulChill ($chatTitle): ما تأكد إرسال «نشر»، رح نمسح ونرجع للمحادثات")
+                val clearArgs = Bundle().apply {
+                    putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "")
+                }
+                val curRoot = rootInActiveWindow
+                if (curRoot?.packageName?.toString() == SOULCHILL_PKG) {
+                    findChatInput(curRoot)?.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, clearArgs)
+                }
+                lastTypedReply = null
+                chatEnteredSinceMs = 0L
+                if (shouldAutoBackNow()) {
+                    delay(350)
+                    if (rootInActiveWindow?.packageName?.toString() == SOULCHILL_PKG) {
+                        performGlobalAction(GLOBAL_ACTION_BACK)
+                    }
+                    clearAutoBack()
+                }
             }
         } finally {
             delay(500)
@@ -322,14 +406,33 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         val currentInput = findChatInput(afterSetRoot)
         val currentInputRect = currentInput?.let { Rect().also { r -> it.getBoundsInScreen(r) } } ?: fallbackRect
         val sendBtn = findSendButton(afterSetRoot, currentInputRect) ?: return false
-        if (!sendBtn.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return false
+        val btnRect = Rect().also { sendBtn.getBoundsInScreen(it) }
 
-        delay(450)
-        val verifyRoot = rootInActiveWindow ?: return true
-        val verifyInput = findChatInput(verifyRoot) ?: return true
-        val remaining = verifyInput.text?.toString()?.trim().orEmpty()
-        val hint = verifyInput.hintText?.toString()?.trim().orEmpty()
-        return remaining.isEmpty() || remaining == hint || remaining != replyText.trim()
+        val clicked = sendBtn.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        if (!clicked && !btnRect.isEmpty) {
+            tapScreenPoint(btnRect.centerX().toFloat(), btnRect.centerY().toFloat())
+        }
+
+        delay(500)
+        var verifyRoot = rootInActiveWindow ?: return true
+        var verifyInput = findChatInput(verifyRoot) ?: return true
+        var remaining = verifyInput.text?.toString()?.trim().orEmpty()
+        var hint = verifyInput.hintText?.toString()?.trim().orEmpty()
+        if (remaining.isEmpty() || remaining == hint || remaining != replyText.trim()) {
+            return true
+        }
+
+        // إذا ضلت الرسالة بالمربع بعد ACTION_CLICK، نلمس زر «نشر» لمسة حقيقية على الشاشة
+        if (!btnRect.isEmpty) {
+            tapScreenPoint(btnRect.centerX().toFloat(), btnRect.centerY().toFloat())
+            delay(550)
+            verifyRoot = rootInActiveWindow ?: return true
+            verifyInput = findChatInput(verifyRoot) ?: return true
+            remaining = verifyInput.text?.toString()?.trim().orEmpty()
+            hint = verifyInput.hintText?.toString()?.trim().orEmpty()
+            return remaining.isEmpty() || remaining == hint || remaining != replyText.trim()
+        }
+        return false
     }
 
     private fun isOnMessagesListScreen(root: AccessibilityNodeInfo): Boolean {
@@ -640,7 +743,71 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
             } finally {
                 setBusy(false)
             }
+            return
         }
+
+        // كل 10 دقايق: إذا ما في محادثات غير مقروءة فوق، ننزل 3 سحبات لتحت نفتش على ناس محاكيين وبعدها نرجع لأول القائمة
+        if (lastDownSweepMs == 0L) {
+            lastDownSweepMs = now
+            return
+        }
+        if (downSweepStep in 1..3) {
+            setBusy(true)
+            try {
+                scrollChatList(listNode, forward = true)
+                downSweepStep++
+                delay(750)
+            } finally {
+                setBusy(false)
+            }
+        } else if (downSweepStep >= 4) {
+            setBusy(true)
+            try {
+                repeat(4) {
+                    val cur = rootInActiveWindow ?: return@repeat
+                    val curList = findMainVerticalChatList(cur, screenH) ?: return@repeat
+                    scrollChatList(curList, forward = false)
+                    delay(300)
+                }
+                downSweepStep = 0
+                lastDownSweepMs = System.currentTimeMillis()
+                store.log("SoulChill: خلصنا فحص المحادثات اللي تحت، رجعنا لأول القائمة ✓")
+                delay(500)
+            } finally {
+                setBusy(false)
+            }
+        } else if (now - lastDownSweepMs >= 10 * 60_000L) {
+            setBusy(true)
+            try {
+                lastDownSweepMs = now
+                downSweepStep = 1
+                scrollChatList(listNode, forward = true)
+                store.log("SoulChill: فحص المحادثات اللي تحت (كل 10 دقايق)...")
+                delay(750)
+            } finally {
+                setBusy(false)
+            }
+        }
+    }
+
+    private fun scrollChatList(listNode: AccessibilityNodeInfo, forward: Boolean) {
+        val action = if (forward) {
+            AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+        } else {
+            AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+        }
+        if (listNode.performAction(action)) return
+        val r = Rect().also { listNode.getBoundsInScreen(it) }
+        if (r.isEmpty) return
+        val x = r.centerX().toFloat()
+        val startY = if (forward) (r.top + r.height() * 0.72f) else (r.top + r.height() * 0.30f)
+        val endY = if (forward) (r.top + r.height() * 0.30f) else (r.top + r.height() * 0.72f)
+        val path = Path().apply {
+            moveTo(x, startY)
+            lineTo(x, endY)
+        }
+        val stroke = GestureDescription.StrokeDescription(path, 0L, 260L)
+        dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
     }
 
     private fun looksLikeRoomScreen(root: AccessibilityNodeInfo): Boolean {
