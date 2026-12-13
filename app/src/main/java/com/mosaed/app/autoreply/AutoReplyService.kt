@@ -29,6 +29,7 @@ class AutoReplyService : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (sbn.packageName == packageName) return
+        if (!LicenseManager.isActivated(this)) return
         val store = AutoReplyStore(this)
         val cfg = store.config()
         if (!cfg.enabled || sbn.packageName !in cfg.targets) return

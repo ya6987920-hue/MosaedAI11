@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mosaed.app.autoreply.LicenseManager
 import com.mosaed.app.data.DEFAULT_PERSONA
 import com.mosaed.app.data.PERSONA_PRESETS
 import com.mosaed.app.data.ReplyStyle
@@ -26,6 +27,8 @@ fun SettingsScreen(vm: ChatViewModel, onBack: () -> Unit, onOpenAutoReply: () ->
     val messages by vm.messages.collectAsStateWithLifecycle()
     var persona by rememberSaveable(settings.persona) { mutableStateOf(settings.persona) }
     var confirmClear by remember { mutableStateOf(false) }
+    var showOwnerPin by remember { mutableStateOf(false) }
+    var showOwnerGen by remember { mutableStateOf(false) }
     var saved by remember { mutableStateOf(false) }
 
     if (confirmClear) {
@@ -110,6 +113,21 @@ fun SettingsScreen(vm: ChatViewModel, onBack: () -> Unit, onOpenAutoReply: () ->
                 "الرسائل بتنبعت لسيرفرك ومنه لمزوّد الذكاء الصنعي لتوليد الرد فقط.",
                 style = MaterialTheme.typography.bodySmall,
             )
+            HorizontalDivider()
+            val ctx = androidx.compose.ui.platform.LocalContext.current
+            Text("الترخيص: ${LicenseManager.expiryLabel(ctx)}", style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick = { showOwnerPin = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("إدارة أكواد التفعيل (للمالك)")
+            }
         }
+    }
+    if (showOwnerPin) {
+        OwnerPinDialog(
+            onDismiss = { showOwnerPin = false },
+            onVerified = { showOwnerPin = false; showOwnerGen = true },
+        )
+    }
+    if (showOwnerGen) {
+        OwnerGeneratorDialog(onDismiss = { showOwnerGen = false })
     }
 }

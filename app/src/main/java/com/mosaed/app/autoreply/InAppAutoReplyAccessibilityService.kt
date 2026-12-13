@@ -113,6 +113,7 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         val pkg = event?.packageName?.toString() ?: return
         if (pkg != SOULCHILL_PKG) return
         if (isBusy) return
+        if (!LicenseManager.isActivated(this)) return
 
         val store = AutoReplyStore(this)
         val cfg = store.config()
@@ -127,6 +128,7 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
 
     private suspend fun processActiveWindow(store: AutoReplyStore) {
         if (isBusy) return
+        if (!LicenseManager.isActivated(this)) return
         val masterEnabled = runCatching {
             SettingsRepository(this@InAppAutoReplyAccessibilityService).settings.first().enabled
         }.getOrDefault(true)
@@ -716,8 +718,8 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         val dm = resources.displayMetrics
         val screenW = dm.widthPixels
         val screenH = dm.heightPixels
-        val minRowTop = (screenH * 0.36f).toInt()
-        val maxRowBottom = (screenH * 0.86f).toInt()
+        val minRowTop = (screenH * 0.27f).toInt()
+        val maxRowBottom = (screenH * 0.88f).toInt()
         val minRowWidth = (screenW * 0.65f).toInt()
 
         val listNode = findMainVerticalChatList(root, screenH) ?: return
@@ -735,7 +737,7 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
             if (!hasUnreadIndicator(row)) continue
 
             val rowTexts = collectAllTexts(row)
-            if (rowTexts.size < 2 || rowTexts.none { "قبل " in it || "منذ" in it || "الآن" in it || "دقيقة" in it || "ساعة" in it || "ثانية" in it || "أمس" in it || "اليوم" in it || Regex("""\d{1,2}:\d{2}""").containsMatchIn(it) }) continue
+            if (rowTexts.size < 2 || rowTexts.none { "قبل " in it || "منذ" in it || "الآن" in it || "اللحظة" in it || "دقيقة" in it || "دقائق" in it || "ساعة" in it || "ساعات" in it || "ثانية" in it || "ثواني" in it || "يوم" in it || "أيام" in it || "أمس" in it || "اليوم" in it || Regex("""\d{1,2}:\d{2}""").containsMatchIn(it) }) continue
             val joined = rowTexts.joinToString(" ").lowercase()
             if ("غرفة" in joined || "حفلة" in joined || "بث" in joined || "room" in joined || "party" in joined || "live" in joined) {
                 continue
@@ -814,13 +816,13 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
             } finally {
                 setBusy(false)
             }
-        } else if (now - lastDownSweepMs >= 10 * 60_000L) {
+        } else if (now - lastDownSweepMs >= 20_000L) {
             setBusy(true)
             try {
                 lastDownSweepMs = now
                 downSweepStep = 1
                 scrollChatList(listNode, forward = true)
-                store.log("SoulChill: فحص المحادثات اللي تحت (كل 10 دقايق)...")
+                store.log("SoulChill: عم ننزل نفتش المحادثات اللي تحت...")
                 delay(750)
             } finally {
                 setBusy(false)
@@ -905,7 +907,8 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
             if (unread || !node.isVisibleToUser) return@walk
             val id = node.viewIdResourceName.orEmpty().lowercase()
             if ("unread" in id || "badge" in id || "red_dot" in id || "red_point" in id ||
-                "point" in id || "dot" in id || "msg_num" in id || "count" in id || "tip" in id
+                "point" in id || "dot" in id || "msg_num" in id || "msg_count" in id ||
+                "count" in id || "num" in id || "red" in id || "tip" in id
             ) {
                 unread = true
                 return@walk

@@ -13,11 +13,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.mosaed.app.autoreply.LicenseManager
 import com.mosaed.app.data.IncomingIntents
 import com.mosaed.app.data.IncomingMessage
 import com.mosaed.app.ui.AutoReplyScreen
 import com.mosaed.app.ui.ChatScreen
 import com.mosaed.app.ui.ChatViewModel
+import com.mosaed.app.ui.LicenseGateScreen
 import com.mosaed.app.ui.SettingsScreen
 import com.mosaed.app.ui.SuggestScreen
 
@@ -40,6 +42,10 @@ class MainActivity : ComponentActivity() {
             }
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                 MaterialTheme(colorScheme = colors) {
+                    var licensed by remember { mutableStateOf(LicenseManager.isActivated(ctx)) }
+                    if (!licensed) {
+                        LicenseGateScreen(onUnlocked = { licensed = true })
+                    } else {
                     val vm: ChatViewModel = viewModel()
                     var screen by rememberSaveable { mutableStateOf(Screen.CHAT) }
                     val msg = incoming.value
@@ -63,6 +69,7 @@ class MainActivity : ComponentActivity() {
                             onOpenAutoReply = { screen = Screen.AUTO_REPLY },
                         )
                         Screen.AUTO_REPLY -> AutoReplyScreen(onBack = { screen = Screen.SETTINGS })
+                    }
                     }
                 }
             }
