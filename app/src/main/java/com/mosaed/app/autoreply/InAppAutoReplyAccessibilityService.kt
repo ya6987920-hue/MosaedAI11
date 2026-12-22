@@ -775,8 +775,9 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
             visibleTitles.add(title)
 
             if (!hasUnreadIndicator(row)) continue
+            val titleLow = title.lowercase()
             val joined = rowTexts.joinToString(" ").lowercase()
-            if ("غرفة" in joined || "حفلة" in joined || "بث" in joined || "room" in joined || "party" in joined || "live" in joined) {
+            if ("غرفة" in titleLow || "حفلة" in titleLow || "بث" in titleLow || "room" in titleLow || "party" in titleLow || "live" in titleLow) {
                 continue
             }
             if ("داعمين" in joined || "كسب الجوائز" in joined) continue
@@ -833,20 +834,17 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
             sameListCount = 0
         }
 
-        val maxSweepSteps = 6
-        if (downSweepStep < maxSweepSteps && sameListCount < 2) {
+        if (downSweepStep == 0) {
             setBusy(true)
             try {
-                downSweepStep++
+                downSweepStep = 1
                 scrollChatList(listNode, forward = true)
-                if (downSweepStep == 1) {
-                    store.log("SoulChill: ما ضل إشعارات فوق، عم ننزل تدريجياً لتحت...")
-                }
-                delay(750)
+                store.log("SoulChill: نزّلنا خطوة لتحت نشوف الـ 5–6 محادثات اللي بعدها...")
+                delay(800)
             } finally {
                 setBusy(false)
             }
-        } else if (downSweepStep > 0) {
+        } else {
             setBusy(true)
             try {
                 scrollBackToVeryTop(screenH)
@@ -854,8 +852,8 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
                 sameListCount = 0
                 lastListSignature = ""
                 lastTopReturnMs = System.currentTimeMillis()
-                store.log("SoulChill: رجعنا لـ أول القائمة فوق بالكامل ✓")
-                delay(550)
+                store.log("SoulChill: رجعنا لأول القائمة فوق ✓")
+                delay(800)
             } finally {
                 setBusy(false)
             }
@@ -865,7 +863,7 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
     private suspend fun scrollBackToVeryTop(screenH: Int) {
         var prevSig = ""
         var unchanged = 0
-        repeat(12) {
+        repeat(3) {
             val cur = rootInActiveWindow ?: return
             if (cur.packageName?.toString() != SOULCHILL_PKG) return
             val curList = findMainVerticalChatList(cur, screenH) ?: return
