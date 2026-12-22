@@ -45,8 +45,10 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
     private var lastTypedReply: String? = null
     private var lastTypedAtMs = 0L
     private var chatEnteredSinceMs = 0L
-    private var lastDownSweepMs = 0L
-    private var downSweepStep = 0 // 0=at top, 1..3=sweeping down, 4=returning to top
+    private var downSweepStep = 0 // 0=at top, 1..MAX=sweeping down
+    private var lastListSignature = ""
+    private var sameListCount = 0
+    private var lastTopReturnMs = 0L
     private val followedInSession = mutableSetOf<String>()
     private val checkedOldChats = mutableSetOf<String>()
     private val skipUntilByKey = mutableMapOf<String, Long>()
@@ -73,37 +75,42 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         watchdogJob = scope.launch {
             while (isActive) {
                 delay(2000)
-                val now = System.currentTimeMillis()
-                // إذا علقت أي خطوة أكتر من 12 ثانية (بسبب شبكة أو تحميل)، نفك التعليق فوراً ونكمل
-                if (isBusy && now - busySinceMs > 12_000L) {
-                    isBusy = false
-                }
-                if (greetStage > 0 && now - greetStageSinceMs > 18_000L) {
-                    greetStage = 0
-                    if (rootInActiveWindow?.packageName?.toString() == SOULCHILL_PKG) {
-                        performGlobalAction(GLOBAL_ACTION_BACK)
+                try {
+                    val now = System.currentTimeMillis()
+                    // إذا علقت أي خطوة أكتر من 10 ثواني (بسبب شبكة أو تحميل)، نفك التعليق فوراً ونكمل
+                    if (isBusy && now - busySinceMs > 10_000L) {
+                        isBusy = false
                     }
-                }
-                if (chatEnteredSinceMs > 0L && now - chatEnteredSinceMs > 15_000L && !isBusy) {
-                    val curRoot = rootInActiveWindow
-                    if (curRoot?.packageName?.toString() == SOULCHILL_PKG && findChatInput(curRoot) != null) {
-                        lastTypedReply = null
-                        AutoReplyStore(this@InAppAutoReplyAccessibilityService)
-                            .log("SoulChill: تعلقت المحادثة أكتر من 15 ث، عم نرجع لقائمة «رسائل»")
-                        setBusy(true)
-                        try {
-                            exitChatToList()
-                        } finally {
-                            setBusy(false)
+                    if (greetStage > 0 && now - greetStageSinceMs > 18_000L) {
+                        greetStage = 0
+                        if (rootInActiveWindow?.packageName?.toString() == SOULCHILL_PKG) {
+                            performGlobalAction(GLOBAL_ACTION_BACK)
                         }
-                    } else {
-                        chatEnteredSinceMs = 0L
-                        clearAutoBack()
                     }
-                }
-                val root = rootInActiveWindow ?: continue
-                if (root.packageName?.toString() == SOULCHILL_PKG && !isBusy) {
-                    processActiveWindow(AutoReplyStore(this@InAppAutoReplyAccessibilityService))
+                    if (chatEnteredSinceMs > 0L && now - chatEnteredSinceMs > 18_000L && !isBusy) {
+                        val curRoot = rootInActiveWindow
+                        if (curRoot?.packageName?.toString() == SOULCHILL_PKG && findChatInput(curRoot) != null) {
+                            lastTypedReply = null
+                            AutoReplyStore(this@InAppAutoReplyAccessibilityService)
+                                .log("SoulChill: تعلقت المحادثة أكتر من 18 ث، عم نرجع لقائمة «رسائل»")
+                            setBusy(true)
+                            try {
+                                exitChatToList()
+                            } finally {
+                                setBusy(false)
+                            }
+                        } else {
+                            chatEnteredSinceMs = 0L
+                            clearAutoBack()
+                        }
+                    }
+                    val root = rootInActiveWindow ?: continue
+                    if (root.packageName?.toString() == SOULCHILL_PKG && !isBusy) {
+                        processActiveWindow(AutoReplyStore(this@InAppAutoReplyAccessibilityService))
+                    }
+                } catch (_: Exception) {
+                    // أي خطأ عابر من نظام أندرويد ما بيقتل المراقب أبداً
+                    isBusy = false
                 }
             }
         }
@@ -122,7 +129,11 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         debounceJob?.cancel()
         debounceJob = scope.launch {
             delay(450)
-            processActiveWindow(store)
+            try {
+                processActiveWindow(store)
+            } catch (_: Exception) {
+                isBusy = false
+            }
         }
     }
 
@@ -263,30 +274,53 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
             return
         }
 
-        // لا ترد أبداً إذا ما في شريط «إتمام 10 جولات من الرسائل» (مع إعادة فحص مرة بعد 350ms لو النت بطيء)
+        // لا ترد أبداً إذا ما في شريط «إتمام 10 جولات من الرسائل» — بس انتظر لحد ~3 ثواني لتتحمل الرسائل والشريط لو النت بطيء
         var allChatTexts = collectAllTexts(activeRoot)
         if (allChatTexts.any { "الحد المتاح من المتابعات" in it }) {
             followPausedUntilMs = now + 2 * 60 * 60_000L
         }
-        if (!InAppChatLogic.hasTenRoundsQuestBanner(allChatTexts)) {
-            delay(350)
-            val retryRoot = rootInActiveWindow
-            if (retryRoot != null && retryRoot.packageName?.toString() == SOULCHILL_PKG) {
-                activeRoot = retryRoot
-                allChatTexts = collectAllTexts(activeRoot)
+        var activeRecycler = chatRecycler
+        var hasQuest = InAppChatLogic.hasTenRoundsQuestBanner(allChatTexts)
+        var bubbles = collectChatBubblesAbove(activeRecycler ?: activeRoot, inputRect.top)
+        var incoming = InAppChatLogic.findUnrepliedIncoming(bubbles, cfg.label, store.recentlySentTexts())
+
+        var loadAttempt = 0
+        while ((!hasQuest || incoming == null) && loadAttempt < 4) {
+            val isMicQuest = allChatTexts.any { "صعد على المايك" in it || "دخل غرفتي" in it }
+            if (isMicQuest) break
+            loadAttempt++
+            delay(650)
+            val retryRoot = rootInActiveWindow ?: break
+            if (retryRoot.packageName?.toString() != SOULCHILL_PKG) return
+            activeRoot = retryRoot
+            activeRecycler = findChatMessagesList(activeRoot)
+            activeRecycler?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            val retryInput = findChatInput(activeRoot) ?: return
+            val retryInputRect = Rect().also { retryInput.getBoundsInScreen(it) }
+            allChatTexts = collectAllTexts(activeRoot)
+            if (allChatTexts.any { "الحد المتاح من المتابعات" in it }) {
+                followPausedUntilMs = now + 2 * 60 * 60_000L
             }
+            hasQuest = InAppChatLogic.hasTenRoundsQuestBanner(allChatTexts)
+            bubbles = collectChatBubblesAbove(activeRecycler ?: activeRoot, retryInputRect.top)
+            incoming = InAppChatLogic.findUnrepliedIncoming(bubbles, cfg.label, store.recentlySentTexts())
         }
-        if (!InAppChatLogic.hasTenRoundsQuestBanner(allChatTexts)) {
-            checkedOldChats.add(chatKey)
-            skipUntilByKey[chatKey] = now + 10 * 60_000L
-            store.log("SoulChill ($chatTitle): ما في مهمة 10 جولات، تم التخطي")
+
+        if (!hasQuest) {
+            val isMicQuest = allChatTexts.any { "صعد على المايك" in it || "دخل غرفتي" in it }
+            // إذا الشاشة لسا فاضية تماماً من الرسائل، ما نتخطى المحادثة 10 دقايق (غالباً لسا عم تحمل)
+            if (isMicQuest || bubbles.isNotEmpty()) {
+                checkedOldChats.add(chatKey)
+                skipUntilByKey[chatKey] = now + 10 * 60_000L
+                store.log("SoulChill ($chatTitle): ما في مهمة 10 جولات، تم التخطي")
+            } else {
+                store.log("SoulChill ($chatTitle): المحادثة ما تحمّلت، رح نرجع نشيّك عليها")
+            }
             if (shouldAutoBackNow()) exitChatToList()
             return
         }
 
         // لا ترد إذا آخر رسالة بالمحادثة هي رسالتنا (ننتظر حتى يرد الشخص أولاً!)
-        val bubbles = collectChatBubblesAbove(chatRecycler ?: activeRoot, inputRect.top)
-        val incoming = InAppChatLogic.findUnrepliedIncoming(bubbles, cfg.label, store.recentlySentTexts())
         if (incoming == null) {
             checkedOldChats.add(chatKey)
             if (shouldAutoBackNow()) exitChatToList()
@@ -718,45 +752,49 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         val dm = resources.displayMetrics
         val screenW = dm.widthPixels
         val screenH = dm.heightPixels
-        val minRowTop = (screenH * 0.27f).toInt()
-        val maxRowBottom = (screenH * 0.88f).toInt()
-        val minRowWidth = (screenW * 0.65f).toInt()
+        val minRowTop = (screenH * 0.22f).toInt()
+        val maxRowBottom = (screenH * 0.89f).toInt()
+        val minRowWidth = (screenW * 0.62f).toInt()
 
         val listNode = findMainVerticalChatList(root, screenH) ?: return
         val history = store.history()
 
-        // نركز فقط على المحادثات يلي بأول القائمة وعليها إشعار غير مقروء (ما منفتح حدا ما حكاكي، وما مننزل لتحت)
-        var unreadCandidate: Triple<String, AccessibilityNodeInfo, Rect>? = null
+        // نجمع كل المحادثات الظاهرة اللي عليها إشعار غير مقروء ونرتبها حرفياً من فوق لتحت
+        val candidates = mutableListOf<Triple<String, AccessibilityNodeInfo, Rect>>()
+        val visibleTitles = mutableListOf<String>()
 
         for (i in 0 until listNode.childCount) {
             val row = listNode.getChild(i) ?: continue
             if (!row.isVisibleToUser) continue
             val r = Rect().also { row.getBoundsInScreen(it) }
             if (r.top < minRowTop || r.bottom > maxRowBottom) continue
-            if (r.width() < minRowWidth || r.height() !in 70..550) continue
-            if (!hasUnreadIndicator(row)) continue
+            if (r.width() < minRowWidth || r.height() !in 65..560) continue
 
             val rowTexts = collectAllTexts(row)
-            if (rowTexts.size < 2 || rowTexts.none { "قبل " in it || "منذ" in it || "الآن" in it || "اللحظة" in it || "دقيقة" in it || "دقائق" in it || "ساعة" in it || "ساعات" in it || "ثانية" in it || "ثواني" in it || "يوم" in it || "أيام" in it || "أمس" in it || "اليوم" in it || Regex("""\d{1,2}:\d{2}""").containsMatchIn(it) }) continue
+            val title = InAppChatLogic.extractChatRowTitle(rowTexts) ?: continue
+            visibleTitles.add(title)
+
+            if (!hasUnreadIndicator(row)) continue
             val joined = rowTexts.joinToString(" ").lowercase()
             if ("غرفة" in joined || "حفلة" in joined || "بث" in joined || "room" in joined || "party" in joined || "live" in joined) {
                 continue
             }
-
-            val title = InAppChatLogic.extractChatRowTitle(rowTexts) ?: continue
+            if ("داعمين" in joined || "كسب الجوائز" in joined) continue
             if (InAppChatLogic.isIgnoredAccount(joined, cfg.ignoredNames) || InAppChatLogic.isIgnoredAccount(title, cfg.ignoredNames)) continue
+
             val chatKey = "inapp:$title"
             checkedOldChats.remove(chatKey)
             if (skipUntilByKey[chatKey]?.let { now < it } == true) continue
             if (!InAppChatLogic.canReplyInApp(cfg, history, chatKey, now)) continue
 
             val clickTarget = findClickableNode(row) ?: row
-            unreadCandidate = Triple(title, clickTarget, r)
-            break
+            candidates.add(Triple(title, clickTarget, r))
         }
 
+        val unreadCandidate = candidates.minByOrNull { it.third.top }
         if (unreadCandidate != null) {
             val (title, clickTarget, rowRect) = unreadCandidate
+            sameListCount = 0
             setBusy(true)
             try {
                 lastOpenedChatTitle = title
@@ -765,11 +803,11 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
                 if (!clicked) {
                     tapScreenPoint(rowRect.centerX().toFloat(), rowRect.centerY().toFloat())
                 }
-                delay(750)
+                delay(900)
                 val afterOpen = rootInActiveWindow
                 if (afterOpen != null && afterOpen.packageName?.toString() == SOULCHILL_PKG && findChatInput(afterOpen) == null) {
                     tapScreenPoint(rowRect.centerX().toFloat(), rowRect.centerY().toFloat())
-                    delay(750)
+                    delay(900)
                 }
                 val finalRoot = rootInActiveWindow
                 if (finalRoot != null && findChatInput(finalRoot) != null) {
@@ -786,47 +824,69 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
             return
         }
 
-        // كل 10 دقايق: إذا ما في محادثات غير مقروءة فوق، ننزل 3 سحبات لتحت نفتش على ناس محاكيين وبعدها نرجع لأول القائمة
-        if (lastDownSweepMs == 0L) {
-            lastDownSweepMs = now
-            return
+        // ما في ولا إشعار غير مقروء ظاهر بهالشاشة -> نمشي تدريجياً لتحت خطوة خطوة، ولما نخلص نرجع للأعلى بالكامل
+        val sig = visibleTitles.joinToString("|")
+        if (sig.isNotEmpty() && sig == lastListSignature) {
+            sameListCount++
+        } else {
+            lastListSignature = sig
+            sameListCount = 0
         }
-        if (downSweepStep in 1..3) {
+
+        val maxSweepSteps = 6
+        if (downSweepStep < maxSweepSteps && sameListCount < 2) {
             setBusy(true)
             try {
-                scrollChatList(listNode, forward = true)
                 downSweepStep++
-                delay(750)
-            } finally {
-                setBusy(false)
-            }
-        } else if (downSweepStep >= 4) {
-            setBusy(true)
-            try {
-                repeat(4) {
-                    val cur = rootInActiveWindow ?: return@repeat
-                    val curList = findMainVerticalChatList(cur, screenH) ?: return@repeat
-                    scrollChatList(curList, forward = false)
-                    delay(300)
-                }
-                downSweepStep = 0
-                lastDownSweepMs = System.currentTimeMillis()
-                store.log("SoulChill: خلصنا فحص المحادثات اللي تحت، رجعنا لأول القائمة ✓")
-                delay(500)
-            } finally {
-                setBusy(false)
-            }
-        } else if (now - lastDownSweepMs >= 20_000L) {
-            setBusy(true)
-            try {
-                lastDownSweepMs = now
-                downSweepStep = 1
                 scrollChatList(listNode, forward = true)
-                store.log("SoulChill: عم ننزل نفتش المحادثات اللي تحت...")
+                if (downSweepStep == 1) {
+                    store.log("SoulChill: ما ضل إشعارات فوق، عم ننزل تدريجياً لتحت...")
+                }
                 delay(750)
             } finally {
                 setBusy(false)
             }
+        } else if (downSweepStep > 0) {
+            setBusy(true)
+            try {
+                scrollBackToVeryTop(screenH)
+                downSweepStep = 0
+                sameListCount = 0
+                lastListSignature = ""
+                lastTopReturnMs = System.currentTimeMillis()
+                store.log("SoulChill: رجعنا لـ أول القائمة فوق بالكامل ✓")
+                delay(550)
+            } finally {
+                setBusy(false)
+            }
+        }
+    }
+
+    private suspend fun scrollBackToVeryTop(screenH: Int) {
+        var prevSig = ""
+        var unchanged = 0
+        repeat(12) {
+            val cur = rootInActiveWindow ?: return
+            if (cur.packageName?.toString() != SOULCHILL_PKG) return
+            val curList = findMainVerticalChatList(cur, screenH) ?: return
+            val curTexts = mutableListOf<String>()
+            for (i in 0 until curList.childCount.coerceAtMost(5)) {
+                curList.getChild(i)?.let { row ->
+                    if (row.isVisibleToUser) {
+                        InAppChatLogic.extractChatRowTitle(collectAllTexts(row))?.let { curTexts.add(it) }
+                    }
+                }
+            }
+            val sig = curTexts.joinToString("|")
+            if (it >= 2 && sig.isNotEmpty() && sig == prevSig) {
+                unchanged++
+                if (unchanged >= 2) return
+            } else {
+                unchanged = 0
+                prevSig = sig
+            }
+            scrollChatList(curList, forward = false)
+            delay(320)
         }
     }
 
@@ -840,8 +900,8 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         val r = Rect().also { listNode.getBoundsInScreen(it) }
         if (r.isEmpty) return
         val x = r.centerX().toFloat()
-        val startY = if (forward) (r.top + r.height() * 0.72f) else (r.top + r.height() * 0.30f)
-        val endY = if (forward) (r.top + r.height() * 0.30f) else (r.top + r.height() * 0.72f)
+        val startY = if (forward) (r.top + r.height() * 0.78f) else (r.top + r.height() * 0.28f)
+        val endY = if (forward) (r.top + r.height() * 0.28f) else (r.top + r.height() * 0.78f)
         val path = Path().apply {
             moveTo(x, startY)
             lineTo(x, endY)
