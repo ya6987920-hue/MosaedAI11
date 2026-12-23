@@ -74,7 +74,7 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         watchdogJob?.cancel()
         watchdogJob = scope.launch {
             while (isActive) {
-                delay(2000)
+                delay(1200)
                 try {
                     val now = System.currentTimeMillis()
                     // إذا علقت أي خطوة أكتر من 10 ثواني (بسبب شبكة أو تحميل)، نفك التعليق فوراً ونكمل
@@ -87,15 +87,21 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
                             performGlobalAction(GLOBAL_ACTION_BACK)
                         }
                     }
-                    if (chatEnteredSinceMs > 0L && now - chatEnteredSinceMs > 18_000L && !isBusy) {
+                    if (chatEnteredSinceMs > 0L && now - chatEnteredSinceMs > 14_000L && !isBusy) {
                         val curRoot = rootInActiveWindow
                         if (curRoot?.packageName?.toString() == SOULCHILL_PKG && findChatInput(curRoot) != null) {
                             lastTypedReply = null
+                            // نتخطى المحادثة المعلّقة دقيقتين حتى ما يرجع يعلّق فيها بنفس اللحظة
+                            lastOpenedChatTitle?.takeIf { it.isNotBlank() }?.let { stuckTitle ->
+                                skipUntilByKey["inapp:$stuckTitle"] = now + 2 * 60_000L
+                            }
                             AutoReplyStore(this@InAppAutoReplyAccessibilityService)
-                                .log("SoulChill: تعلقت المحادثة أكتر من 18 ث، عم نرجع لقائمة «رسائل»")
+                                .log("SoulChill: تعلقت المحادثة أكتر من 14 ث، عم نرجع لقائمة «رسائل» ونتجاوزها دقيقتين")
                             setBusy(true)
                             try {
-                                exitChatToList()
+                                withTimeout(6_000L) {
+                                    exitChatToList()
+                                }
                             } finally {
                                 setBusy(false)
                             }
@@ -106,10 +112,12 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
                     }
                     val root = rootInActiveWindow ?: continue
                     if (root.packageName?.toString() == SOULCHILL_PKG && !isBusy) {
-                        processActiveWindow(AutoReplyStore(this@InAppAutoReplyAccessibilityService))
+                        withTimeout(12_000L) {
+                            processActiveWindow(AutoReplyStore(this@InAppAutoReplyAccessibilityService))
+                        }
                     }
                 } catch (_: Exception) {
-                    // أي خطأ عابر من نظام أندرويد ما بيقتل المراقب أبداً
+                    // أي خطأ عابر أو مهلة منتهية ما بتقتل المراقب أبداً — يفك الانشغال ويكمل
                     isBusy = false
                 }
             }
@@ -130,7 +138,9 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         debounceJob = scope.launch {
             delay(450)
             try {
-                processActiveWindow(store)
+                withTimeout(12_000L) {
+                    processActiveWindow(store)
+                }
             } catch (_: Exception) {
                 isBusy = false
             }
@@ -746,7 +756,7 @@ class InAppAutoReplyAccessibilityService : AccessibilityService() {
         cfg: AutoReplyConfig,
     ) {
         val now = System.currentTimeMillis()
-        if (now - lastListScanAt < 700L) return
+        if (now - lastListScanAt < 450L) return
         lastListScanAt = now
 
         val dm = resources.displayMetrics
